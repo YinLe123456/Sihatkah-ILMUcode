@@ -226,6 +226,8 @@ interface IngredientNutrients {
   satfat: number | null
   /** Dietary trans fat (g/100g) — optional, from reference data when present. */
   transfat: number | null
+  /** Added sugars (g/100g) when the product declares them — NOT free sugar. */
+  addedSugar?: number | null
   /** Dietary cholesterol (mg/100g) — food content, NOT a blood measurement. */
   dietChol: number | null
   fibre: number | null
@@ -839,6 +841,8 @@ interface OffProduct {
   serving_quantity?: number | string
   serving_size?: string
   quantity?: string
+  /** Free-text ingredient list from the label, when present. */
+  ingredients_text?: string
   nutriments?: Record<string, number | string | undefined>
 }
 
@@ -848,11 +852,18 @@ function offNutrients(p: OffProduct): IngredientNutrients & { perServing?: Ingre
   const n = p.nutriments ?? {}
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
   const per100: IngredientNutrients = {
-    kcal: num(n['energy-kcal_100g']) ?? (num(n['energy_100g']) !== null ? Math.round(((num(n['energy_100g']) as number) / 4.184) * 10) / 10 : null),
+    kcal: num(n['energy-kcal_100g'])
+      ?? (num(n['energy-kj_100g']) !== null ? Math.round(((num(n['energy-kj_100g']) as number) / 4.184) * 10) / 10 : null)
+      ?? (num(n['energy_100g']) !== null ? Math.round(((num(n['energy_100g']) as number) / 4.184) * 10) / 10 : null),
     carbs: num(n['carbohydrates_100g']),
     sugar: num(n['sugars_100g']),
+    addedSugar: num(n['added-sugars_100g']),
     freeSugar: null,
-    sodium: num(n['sodium_100g']) !== null ? Math.round(((num(n['sodium_100g']) as number) * 1000) * 10) / 10 : null, // OFF sodium is g
+    sodium: num(n['sodium_100g']) !== null
+      ? Math.round(((num(n['sodium_100g']) as number) * 1000) * 10) / 10
+      : num(n['salt_100g']) !== null
+        ? Math.round(((num(n['salt_100g']) as number) * 1000 / 2.54) * 10) / 10
+        : null,
     protein: num(n['proteins_100g']),
     fat: num(n['fat_100g']),
     satfat: num(n['saturated-fat_100g']),
@@ -862,11 +873,17 @@ function offNutrients(p: OffProduct): IngredientNutrients & { perServing?: Ingre
     fibre: num(n['fiber_100g']),
   }
   const perServing: IngredientNutrients = {
-    kcal: num(n['energy-kcal_serving']) ?? null,
+    kcal: num(n['energy-kcal_serving'])
+      ?? (num(n['energy-kj_serving']) !== null ? Math.round(((num(n['energy-kj_serving']) as number) / 4.184) * 10) / 10 : null),
     carbs: num(n['carbohydrates_serving']),
     sugar: num(n['sugars_serving']),
+    addedSugar: num(n['added-sugars_serving']),
     freeSugar: null,
-    sodium: num(n['sodium_serving']) !== null ? Math.round(((num(n['sodium_serving']) as number) * 1000) * 10) / 10 : null,
+    sodium: num(n['sodium_serving']) !== null
+      ? Math.round(((num(n['sodium_serving']) as number) * 1000) * 10) / 10
+      : num(n['salt_serving']) !== null
+        ? Math.round(((num(n['salt_serving']) as number) * 1000 / 2.54) * 10) / 10
+        : null,
     protein: num(n['proteins_serving']),
     fat: num(n['fat_serving']),
     satfat: num(n['saturated-fat_serving']),
@@ -1013,10 +1030,26 @@ Deno.serve(async (req) => {
         return json({ found: false, error: 'Product not found in the Open Food Facts database. Try photographing the nutrition label, or search the product name.' })
       }
       const n = offNutrients(hit.product)
+      // Nutrient completeness: how many of the core 8 nutrients the product
+      // declares. If most are missing, the frontend offers label scanning /
+      // manual entry instead of showing a wall of Unavailable cards.
+      const coreNutrients = [n.kcal, n.carbs, n.sugar, n.protein, n.fat, n.satfat, n.fibre, n.sodium]
+      const declared = coreNutrients.filter(v => v !== null).length
+      const quantity = hit.product.quantity ?? hit.product.serving_size ?? null
       return json({
         found: true,
         name: hit.name,
         brand: hit.product.brands ?? null,
+        /** Full product identity for variant distinction (flavour, size). */
+        productName: hit.product.product_name ?? null,
+        /** Declared package quantity/size, e.g. '79 g' or '5 x 79 g'. */
+        packageQuantity: quantity,
+        /** Ingredient list from the label, when present. */
+        ingredientsText: (hit.product.ingredients_text ?? null),
+        /** Number of nutrients actually declared on the label (0-8). */
+        nutrientsDeclared: declared,
+        /** True when fewer than half the core nutrients are declared. */
+        incompleteNutrition: declared < 4,
         servingBasis: n.basis,
         servingG: n.servingG,
         per100: n.per100,
@@ -1092,8 +1125,46 @@ Deno.serve(async (req) => {
       let hit = barcodeMatch ? await offBarcodeLookup(barcodeMatch[1]) : null
       if (!hit) hit = await offSearch(searchName)
       if (hit) {
-        const n = offNutrients(hit.product)
-        const per100 = n.per100
+        // Nutrient completeness: if the product declares fewer than half of
+        // the core 8 nutrients, search OFF for a better-documented variant of
+        // the SAME product identity (brand + name) before returning. Never
+        // accept a merely similar product.
+        const coreCount = (prod: OffProduct) =>
+          offNutrients(prod).per100 ? [offNutrients(prod).per100.kcal, offNutrients(prod).per100.carbs, offNutrients(prod).per100.sugar, offNutrients(prod).per100.protein, offNutrients(prod).per100.fat, offNutrients(prod).per100.satfat, offNutrients(prod).per100.fibre, offNutrients(prod).per100.sodium].filter(v => v !== null).length : 0
+        if (coreCount(hit.product) < 4) {
+          const identityToken = (hit.product.brands ?? '').split(',')[0].trim().toLowerCase()
+          const retry = await offSearch(`${hit.product.product_name ?? ''} ${identityToken}`.trim())
+          const retryDeclared = retry ? coreCount(retry.product) : 0
+          const sameIdentity = retry && (retry.product.brands ?? '').toLowerCase().includes(identityToken)
+          if (sameIdentity && retryDeclared > coreCount(hit.product)) {
+            hit = retry
+            partialNotes.push('Nutrition retrieved from a better-documented variant of the same product')
+          }
+        }
+        const nFinal = offNutrients(hit.product)
+        const per100 = nFinal.per100
+        const declaredCount = [per100.kcal, per100.carbs, per100.sugar, per100.protein, per100.fat, per100.satfat, per100.fibre, per100.sodium].filter(v => v !== null).length
+        // Targeted clarification questions for common packaged categories.
+        const fullName = (hit.product.product_name ?? hit.name ?? '').toLowerCase()
+        const clarificationQuestions: string[] = []
+        if (/instant noodle|maggi|ramen|mi segera|curry|tom yam|asam laksa/.test(fullName)) {
+          clarificationQuestions.push(
+            'How many packets did you consume?',
+            'Did you use the entire seasoning packet?',
+            'How much of the soup did you consume?',
+            'Were eggs, vegetables or other ingredients added?',
+          )
+        } else if (/chocolate|candy|bar/.test(fullName)) {
+          clarificationQuestions.push(
+            'How many pieces or grams did you consume?',
+            'Did you consume the entire bar?',
+          )
+        } else if (/beverage|drink|juice|tea|coffee|bottle|can/.test(fullName)) {
+          clarificationQuestions.push(
+            'How many millilitres did you consume?',
+            'Was it the whole bottle or can?',
+          )
+        }
         return json({
           foodName: hit.product.product_name || vision.food_name,
           brand: hit.product.brands || vision.brand || null,
@@ -1104,7 +1175,7 @@ Deno.serve(async (req) => {
           alternativeNames: [],
           recognitionUncertainty: 'low',
           ingredients: vision.ingredients,
-          questions: ['How much of the package did you consume? (e.g. 1/2 packet, 2 biscuits)'],
+          questions: clarificationQuestions.length > 0 ? clarificationQuestions : ['How much of the package did you consume? (e.g. 1/2 packet, 2 biscuits)'],
           nutritionPerServing: per100,
           perServing: n.perServing,
           sources: [hit.name + ' (Open Food Facts - manufacturer-declared)'],
@@ -1113,7 +1184,10 @@ Deno.serve(async (req) => {
           totalIngredients: 1,
           unmatchedIngredients: [],
           apiErrors: [],
-          partialNotes: ['Manufacturer-declared values. Confirm the amount you actually consumed.'],
+          partialNotes: [
+            'Manufacturer-declared values. Confirm the amount you actually consumed.',
+            ...(declaredCount < 4 ? ['Fewer than half the core nutrients are declared on this product — consider scanning the nutrition label or entering values manually.'] : []),
+          ],
           partial: true,
           coverage: 1,
           confidence: { level: 'medium', score: 0.7, factors: 'manufacturer-declared data; consumption amount needs confirmation' },

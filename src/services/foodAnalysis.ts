@@ -322,6 +322,16 @@ export interface BarcodeResult {
   found: boolean
   name?: string
   brand?: string | null
+  /** Full product name with flavour/variant, when distinguishable. */
+  productName?: string | null
+  /** Declared package quantity/size text, e.g. '79 g' or '5 x 79 g'. */
+  packageQuantity?: string | null
+  /** Ingredient list text from the product label, when present. */
+  ingredientsText?: string | null
+  /** Count of core nutrients declared on the product label (0-8). */
+  nutrientsDeclared?: number
+  /** True when fewer than half the core nutrients are declared on the label. */
+  incompleteNutrition?: boolean
   servingBasis?: '100g' | 'serving'
   servingG?: number | null
   per100?: Nutrition
