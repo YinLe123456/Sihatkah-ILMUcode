@@ -1173,52 +1173,6 @@ export default function FoodScanPage() {
                   <span className="text-lg font-bold text-ink-soft"> kcal</span>
                 </p>
 
-                {/* Technical details collapsed for users who want the audit trail */}
-                <details className="mt-2 rounded-xl bg-ocean-50 p-3">
-                  <summary className="cursor-pointer text-xs font-bold text-ocean-600">
-                    Nutrition sources &amp; calculation details
-                  </summary>
-                  <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-ink-soft">
-                    <li>Matched ingredients: {analysis.matchedIngredients} of {analysis.totalIngredients} · data quality: {analysis.confidence?.level ?? 'unknown'}</li>
-                    <li>Preparation method: {analysis.preparationCertainty === 'known' ? analysis.cookingMethod : 'unknown'}</li>
-                    <li>Portion sizes: estimated from the photo (editable above)</li>
-                    {analysis.sources.length > 0 && <li>Sources: {analysis.sources.join('; ')}</li>}
-                    {analysis.unmatchedIngredients && analysis.unmatchedIngredients.length > 0 && (
-                      <li>No reference found: {analysis.unmatchedIngredients.join(', ')}</li>
-                    )}
-                    {analysis.partialNotes && analysis.partialNotes.length > 0 && (
-                      <li>{analysis.partialNotes.join('; ')}</li>
-                    )}
-                    {analysis.nutrientUncertainty && analysis.nutrientUncertainty.length > 0 && (
-                      <li>
-                        Uncertainty by nutrient:
-                        <ul className="mt-1 list-[circle] pl-4">
-                          {analysis.nutrientUncertainty.map((u) => (
-                            <li key={u.nutrient}>
-                              {u.nutrient}: {u.value == null ? 'unavailable' : u.value} — {u.uncertainty}
-                              {u.reason && ` (${u.reason})`}
-                            </li>
-                          ))}
-                        </ul>
-                      </li>
-                    )}
-                    <li>Per ingredient:
-                      <ul className="mt-1 list-[circle] pl-4">
-                        {analysis.itemBreakdown?.map((b) => (
-                          <li key={b.name}>
-                            {b.name} — {b.weightUsedG ?? '?'} g · {b.source ?? 'no reference'}
-                            {b.per100g?.kcal != null && ` · ${(b.per100g.kcal).toFixed(0)} kcal/100g`}
-                            {b.per100g?.sodium != null && ` · ${b.per100g.sodium.toFixed(0)} mg sodium/100g`}
-                            {b.sodiumContribution != null && ` · contributes ${b.sodiumContribution} mg sodium`}
-                            {b.kcalContribution != null && ` · ${Math.round(b.kcalContribution)} kcal`}
-                          </li>
-                        ))}
-                      </ul>
-                    </li>
-                    <li>Method: reference values × estimated weights, with cooking-yield and preparation adjustments</li>
-                  </ul>
-                  <p className="mt-2 text-xs text-ink-soft">{analysis.disclaimer}</p>
-                </details>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-3">
                 {nutritionIcons.map(({ key, label, unit, icon: Icon }) => {
