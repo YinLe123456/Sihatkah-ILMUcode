@@ -3,7 +3,7 @@ import { defineConfig } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 
 // https://vite.dev/config/
-// GitHub Pages hosts the app at /Sihatkah/ — the base is injected at build
+// GitHub Pages hosts the app at /Sihatkah-ILMUcode/ — the base is injected at build
 // time (CI sets VITE_PAGES_BASE), defaulting to '/' for local dev.
 // Guard: Git Bash on Windows mangles leading-slash env values into local
 // paths ("C:/Program Files/Git/..."), so only values that look like a clean

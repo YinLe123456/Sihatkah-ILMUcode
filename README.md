@@ -1,7 +1,10 @@
 # Sihatkah
 
 Sihatkah is a personal health companion web app built with React, TypeScript,
-Vite and Tailwind CSS. It helps users record, monitor and understand their
+Vite and Tailwind CSS.
+
+**Live demo (GitHub Pages):** https://yinle123456.github.io/Sihatkah-ILMUcode/
+**Repository:** https://github.com/YinLe123456/Sihatkah-ILMUcode It helps users record, monitor and understand their
 everyday health — meals and nutrition, blood glucose, blood pressure,
 medication schedules, daily routines and more.
 
