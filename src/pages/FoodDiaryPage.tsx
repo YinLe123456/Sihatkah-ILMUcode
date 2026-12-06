@@ -474,10 +474,10 @@ export default function FoodDiaryPage() {
                     <div className="flex min-w-0 items-start gap-3">
                       {meal.nutrition && (
                         <span
-                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-peach-50 text-lg font-extrabold text-peach-600"
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-peach-50 text-peach-600"
                           aria-hidden="true"
                         >
-                          {meal.nutrition.kcal ?? '—'}
+                          {(() => { const I = foodIconFor(meal.title); return <I size={22} strokeWidth={2.2} /> })()}
                         </span>
                       )}
                       <div className="min-w-0 flex-1">
