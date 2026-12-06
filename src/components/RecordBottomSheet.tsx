@@ -770,7 +770,7 @@ export default function RecordBottomSheet({
                 />
               </>
             )}
-            {needsValue && category !== 'glucose' && category !== 'bloodPressure' && (
+            {needsValue && category !== 'glucose' && category !== 'bloodPressure' && category !== 'cholesterol' && (
               <TextInput
                 label={`Value${selectedCategory?.unit ? ` (${selectedCategory.unit})` : ''}`}
                 type="number"
