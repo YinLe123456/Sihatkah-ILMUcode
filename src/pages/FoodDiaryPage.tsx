@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import {
   BookOpenText,
+  CupSoda,
   Camera,
   ChevronRight,
   MoreVertical,
@@ -103,9 +104,11 @@ function NutrientBar({
 }
 
 /** Lightweight food plate illustration for the hero. */
-/** Food-themed icon for a meal card, chosen from the meal title/category. */
+/** Food-themed icon for a meal card, chosen from the meal title/category.
+ *  Drinks (teh tarik, coffee, juice, soft drinks) get a cup icon. */
 function foodIconFor(title: string): LucideIcon {
   const t = title.toLowerCase()
+  if (/milk tea|teh tarik|coffee|kopi|milo|juice|bubble tea|boba|soft drink|soda|water|tea|latte|smoothie/.test(t)) return CupSoda
   if (/chocolate|candy|sweet|gula/.test(t)) return Candy
   if (/apple|banana|fruit|pisang|epal|orange/.test(t)) return Apple
   if (/cake|dessert|pastry|kuih|ice cream|biscuit|cookie/.test(t)) return Croissant

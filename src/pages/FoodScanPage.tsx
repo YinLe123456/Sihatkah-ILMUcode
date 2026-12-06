@@ -515,7 +515,7 @@ export default function FoodScanPage() {
                       void lookupBarcode(barcode)
                         .then((r) => {
                           if (!r.found) {
-                            setBarcodeMsg('Product not found. Scan the nutrition label instead, or take a photo of the package.')
+                            setBarcodeMsg('Product not found. Try product name search or manual entry.')
                             return
                           }
                           // Load the manufacturer-declared product into the
@@ -523,6 +523,7 @@ export default function FoodScanPage() {
                           // ingredient = the product, nutrition from OFF.
                           const perServing = r.perServing ?? r.per100
                           const basis = r.servingBasis ?? '100g'
+                          setBarcodeMsg(null)
                           const product: FoodAnalysis = {
                             foodName: r.name ?? 'Product',
                             foodCategory: 'packaged_snack',

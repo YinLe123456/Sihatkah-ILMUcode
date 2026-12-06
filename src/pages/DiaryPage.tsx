@@ -418,22 +418,13 @@ export default function DiaryPage() {
                 </p>
               </div>
             </div>
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <Link
-                to="/food-scan"
-                className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-ocean-600 text-sm font-bold text-white transition-colors hover:bg-ocean-700"
-              >
-                <ScanLine size={17} strokeWidth={2.4} aria-hidden="true" />
-                Scan Meal
-              </Link>
-              <Link
-                to="/diary"
-                className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border-2 border-ocean-600 bg-white text-sm font-bold text-ocean-600"
-              >
-                <Pencil size={16} strokeWidth={2.4} aria-hidden="true" />
-                Manual Entry
-              </Link>
-            </div>
+            <Link
+              to="/food-scan"
+              className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-ocean-600 text-sm font-bold text-white transition-colors hover:bg-ocean-700"
+            >
+              <ScanLine size={17} strokeWidth={2.4} aria-hidden="true" />
+              Scan Meal
+            </Link>
           </div>
         </section>
 
