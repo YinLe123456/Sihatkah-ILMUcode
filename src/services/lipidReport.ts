@@ -115,6 +115,7 @@ export async function analyseLipidReportText(reportText: string): Promise<Extrac
     ldl: result.ldl ?? null,
     hdl: result.hdl ?? null,
     triglycerides: result.triglycerides ?? null,
+    unitDetected: result.unitDetected === 'mg/dL' || result.unitDetected === 'mmol/L' ? result.unitDetected : 'unknown',
     labRanges: result.labRanges ?? null,
     testDate: result.testDate ?? null,
     fasting: result.fasting === 'fasting' || result.fasting === 'non-fasting' ? result.fasting : 'unknown',
@@ -138,6 +139,10 @@ export interface ExtractedLipidPanel {
   testDate: string | null
   /** Fasting status printed on the report, if stated. */
   fasting: 'fasting' | 'non-fasting' | 'unknown'
+  /** Unit the report used after Edge-Function normalisation:
+   *  'mmol/L' | 'mg/dL' | 'unknown'. Values are already in this unit —
+   *  the frontend must NOT convert again. */
+  unitDetected: 'mmol/L' | 'mg/dL' | 'unknown'
   /** True when at least one value was read; false means "enter manually". */
   readable: boolean
   /** Non-fatal notes (e.g. "LDL not printed on this report"). */
@@ -185,6 +190,7 @@ export async function analyseLipidReport(imageDataUrl: string): Promise<Extracte
     ldl: result.ldl ?? null,
     hdl: result.hdl ?? null,
     triglycerides: result.triglycerides ?? null,
+    unitDetected: result.unitDetected === 'mg/dL' || result.unitDetected === 'mmol/L' ? result.unitDetected : 'unknown',
     labRanges: result.labRanges ?? null,
     testDate: result.testDate ?? null,
     fasting: result.fasting === 'fasting' || result.fasting === 'non-fasting' ? result.fasting : 'unknown',

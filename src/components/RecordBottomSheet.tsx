@@ -289,21 +289,24 @@ export default function RecordBottomSheet({
         extracted = await analyseLipidReport(compressed)
       }
       setReportInfo(extracted)
-      // Populate the confirmation form — the user MUST review before saving.
-      // mg/dL reports are converted to mmol/L for storage.
-      const conv = (v: number | null, kind: 'cholesterol' | 'triglycerides') =>
-        v == null ? '' : String(lipidToMmol(v, kind))
+      // Populate the confirmation form. The Edge Function returns values in
+      // the report's own unit (converted to mmol/L only if the report stated
+      // mg/dL) — do NOT convert again here (that was the double-conversion
+      // bug: mmol/L values were treated as mg/dL and shrank ~40×).
+      setLipidUnit(extracted.unitDetected === 'mg/dL' ? 'mg/dL' : 'mmol/L')
       setLipid({
-        totalCholesterol: conv(extracted.totalCholesterol, 'cholesterol'),
-        ldl: conv(extracted.ldl, 'cholesterol'),
-        hdl: conv(extracted.hdl, 'cholesterol'),
-        triglycerides: conv(extracted.triglycerides, 'triglycerides'),
+        totalCholesterol: extracted.totalCholesterol == null ? '' : String(extracted.totalCholesterol),
+        ldl: extracted.ldl == null ? '' : String(extracted.ldl),
+        hdl: extracted.hdl == null ? '' : String(extracted.hdl),
+        triglycerides: extracted.triglycerides == null ? '' : String(extracted.triglycerides),
         labRanges: extracted.labRanges ?? '',
       })
       setLipidFasting(extracted.fasting)
       if (extracted.testDate && /^\d{4}-\d{2}-\d{2}$/.test(extracted.testDate)) setDate(extracted.testDate)
       setReportPhase('done')
-      if (!extracted.readable) {
+      if (extracted.unitDetected === 'unknown') {
+        setReportError('The report does not state a measurement unit. Confirm the unit (mmol/L or mg/dL) below and check each value before saving — nothing was converted or guessed.')
+      } else if (!extracted.readable) {
         setReportError('No lipid values could be read confidently. Please enter them manually below — nothing was guessed.')
       }
     } catch (err) {

@@ -36,13 +36,15 @@ You receive a photograph of a blood test report and extract the lipid panel.
 Rules:
 - Extract ONLY values that are clearly printed and legible: total cholesterol, LDL cholesterol, HDL cholesterol, triglycerides, and non-HDL cholesterol if printed.
 - If a value is unreadable, ambiguous, or absent, return null for it. NEVER guess, estimate or infer a value.
+- Detect the unit from section headings (e.g. "LIPID PROFILE (mmol/L)") or the units printed beside values. mmol/L and mg/dL are both common — do not assume one.
+- Set "unit" to the unit the report actually uses: "mmol/L" or "mg/dL". Set it to "unknown" ONLY if no unit appears anywhere on the report.
 - If the report's units are mg/dL, still return each numeric value exactly as printed together with the unit you detected.
 - Capture the laboratory's own printed reference ranges verbatim as a short string (e.g. "TC < 5.2 mmol/L, LDL < 3.4 mmol/L"). If no ranges are printed, return null.
 - Capture the test date printed on the report as YYYY-MM-DD if legible, else null.
 - Capture the fasting status only if the report states it; otherwise "unknown".
 - Do NOT interpret, diagnose, score cardiovascular risk, or give advice.
 - Reply ONLY with JSON:
-{"totalCholesterol":number|null,"ldl":number|null,"hdl":number|null,"triglycerides":number|null,"unit":"mmol/L"|"mg/dL","nonHdl":number|null,"labRanges":string|null,"testDate":string|null,"fasting":"fasting"|"non-fasting"|"unknown","notes":string[],"readable":boolean}
+{"totalCholesterol":number|null,"ldl":number|null,"hdl":number|null,"triglycerides":number|null,"unit":"mmol/L"|"mg/dL"|"unknown","nonHdl":number|null,"labRanges":string|null,"testDate":string|null,"fasting":"fasting"|"non-fasting"|"unknown","notes":string[],"readable":boolean}
 - "readable" is true only if at least one lipid value was clearly extracted.
 - "notes" may list short factual observations like "LDL not printed on this report".`
 
@@ -65,22 +67,36 @@ function toNum(v: unknown): number | null {
 }
 
 function buildResult(parsed: Record<string, unknown>) {
-  const unit = parsed.unit === 'mg/dL' ? 'mg/dL' : 'mmol/L'
+  // Convert ONLY when the report explicitly states mg/dL. Values already in
+  // mmol/L pass through unchanged. An unknown unit also passes through
+  // unchanged and is flagged — the frontend asks the user to confirm the
+  // unit before saving instead of guessing and double-converting.
+  const unit = parsed.unit === 'mg/dL' ? 'mg/dL'
+    : parsed.unit === 'mmol/L' ? 'mmol/L'
+    : parsed.unit === 'unknown' ? 'unknown'
+    : 'mmol/L'
+  const convert = unit === 'mg/dL'
   const isTg = (field: string) => field === 'triglycerides'
   const rawValues = [
     toNum(parsed.totalCholesterol), toNum(parsed.ldl),
     toNum(parsed.hdl), toNum(parsed.triglycerides),
   ]
+  const mmol = (v: number | null, isTrig: boolean) =>
+    convert && v != null ? toMmol(v, 'mg/dL', isTrig) : v
   return {
-    totalCholesterol: toMmol(toNum(parsed.totalCholesterol) ?? 0, unit, false),
-    ldl: toMmol(toNum(parsed.ldl) ?? 0, unit, false),
-    hdl: toMmol(toNum(parsed.hdl) ?? 0, unit, false),
-    triglycerides: toMmol(toNum(parsed.triglycerides) ?? 0, unit, isTg('triglycerides')),
+    unitDetected: unit,
+    totalCholesterol: mmol(toNum(parsed.totalCholesterol), false),
+    ldl: mmol(toNum(parsed.ldl), false),
+    hdl: mmol(toNum(parsed.hdl), false),
+    triglycerides: mmol(toNum(parsed.triglycerides), isTg('triglycerides')),
     labRanges: typeof parsed.labRanges === 'string' && parsed.labRanges.trim() ? parsed.labRanges.trim().slice(0, 300) : null,
     testDate: typeof parsed.testDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(String(parsed.testDate)) ? String(parsed.testDate) : null,
     fasting: parsed.fasting === 'fasting' || parsed.fasting === 'non-fasting' ? parsed.fasting : 'unknown',
     readable: rawValues.some((v) => v !== null && Number.isFinite(v) && v > 0),
-    notes: Array.isArray(parsed.notes) ? parsed.notes.map(String).slice(0, 5) : [],
+    notes: Array.isArray(parsed.notes)
+      ? [...parsed.notes.map(String).slice(0, 5),
+         ...(unit === 'unknown' ? ['Measurement unit not stated on the report — please confirm mmol/L or mg/dL before saving'] : [])]
+      : (unit === 'unknown' ? ['Measurement unit not stated on the report — please confirm mmol/L or mg/dL before saving'] : []),
     model: ILMU_VISION_MODEL,
   }
 }
