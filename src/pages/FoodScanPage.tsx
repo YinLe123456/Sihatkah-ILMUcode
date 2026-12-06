@@ -34,7 +34,7 @@ import {
 } from '../services/foodAnalysis'
 import { compressImage } from '../services/deviceAnalysis'
 import ManualReferencePicker, { type PickedReference } from '../components/ManualReferencePicker'
-import { lookupBarcode } from '../services/foodAnalysis'
+import { lookupBarcode, searchProducts, scanNutritionLabel, type BarcodeResult, type Nutrition } from '../services/foodAnalysis'
 
 const nutritionIcons: { key: string; label: string; unit: string; icon: LucideIcon }[] = [
   { key: 'carbs', label: 'Carbohydrates', unit: 'g', icon: Wheat },
@@ -48,7 +48,7 @@ const nutritionIcons: { key: string; label: string; unit: string; icon: LucideIc
 const mealCategories = ['Breakfast', 'Lunch', 'Dinner', 'Snack'] as const
 
 const captureTips = [
-  'Place the whole plate in the frame',
+  'Include every plate, side dish and drink in the frame',
   'Use natural light where possible',
   'Hold the camera about 30 cm above the food',
 ]
@@ -110,7 +110,19 @@ export default function FoodScanPage() {
   const [barcodeMsg, setBarcodeMsg] = useState<string | null>(null)
   const [barcodeLoading, setBarcodeLoading] = useState(false)
   const [packageFraction, setPackageFraction] = useState('')
-  const [packagePieces, setPackagePieces] = useState(1)
+  const [productQuery, setProductQuery] = useState('')
+  const [productHits, setProductHits] = useState<BarcodeResult[]>([])
+  const [labelOpen, setLabelOpen] = useState(false)
+  const [labelName, setLabelName] = useState('')
+  const [labelBasis, setLabelBasis] = useState<'100g'|'serving'|''>('')
+  const [labelWeight, setLabelWeight] = useState('')
+  const [labelPackage, setLabelPackage] = useState('')
+  const [labelFields, setLabelFields] = useState<Record<string,string>>({})
+  const [labelConsent, setLabelConsent] = useState(false)
+  const [labelPhoto, setLabelPhoto] = useState<File|null>(null)
+  const [labelLoading, setLabelLoading] = useState(false)
+  const [labelError, setLabelError] = useState<string|null>(null)
+  const [labelScanned, setLabelScanned] = useState(false)
   const [newIngredient, setNewIngredient] = useState('')
   const [mealCategory, setMealCategory] = useState<(typeof mealCategories)[number]>('Lunch')
   const [mealName, setMealName] = useState('')
@@ -169,7 +181,7 @@ export default function FoodScanPage() {
     const cat = analysis?.foodCategory ?? 'meal'
     const opt = (label: string, grams: number) => ({ label, grams })
     if (cat === 'beverage') return [opt('cup', 240), opt('small cup', 180), opt('glass', 300), opt('bottle', 500)]
-    if (cat === 'packaged_snack') return [opt('packet', ref || 60), opt('piece', 15), opt('half packet', Math.round((ref || 60) / 2)), opt('serving', ref || 40)]
+    if (cat === 'packaged_snack') return []
     if (/rice|noodle|laksa|mee|kuey|biryani|porridge/.test(name)) return [opt('bowl', 350), opt('plate', 400), opt('half bowl', 175)]
     if ((analysis?.ingredients.length ?? 0) > 1) return []
     if (/roti|bread|canai|toast|sandwich/.test(name)) return [opt('piece', 100), opt('slice', 40), opt('2 pieces', 200)]
@@ -183,6 +195,45 @@ export default function FoodScanPage() {
   })()
 
   const scaled = analysis ? scaleNutrition(analysis.nutritionPerServing, multiplier) : null
+  const labelNutrients = [{key:'kcal',label:'Energy (kcal)'}, ...nutritionIcons.map(({key,label,unit})=>({key,label:`${label} (${unit})`})), {key:'satfat',label:'Saturated fat (g)'}]
+  const hasNutrition = (n?: Nutrition|null) => !!n && Object.values(n).some(v=>typeof v==='number' && Number.isFinite(v) && v>=0)
+  function startLabel(r?:Partial<BarcodeResult>) {
+    setLabelName(r?.productName ?? r?.name ?? productQuery)
+    setLabelBasis('')
+    setLabelWeight(r?.servingG ? String(r.servingG) : '')
+    setLabelPackage(r?.packageGrams ? String(r.packageGrams) : '')
+    setLabelFields({});setLabelError(null);setLabelPhoto(null);setLabelConsent(false);setLabelScanned(false);setLabelOpen(true)
+  }
+  function useProduct(r:BarcodeResult, fromLabel=false) {
+    // Explicitly choose the same basis for both nutrition and quantity.
+    const basis=r.servingBasis==='serving'?'serving':'100g'
+    const preferred=r.nutrition ?? (basis==='serving'?r.perServing:r.per100)
+    const nutrients=preferred
+    if(!hasNutrition(nutrients)) {setBarcodeMsg('Product identified, but nutrition is missing. Scan or enter the package nutrition label.');startLabel(r);const query=[r.productName??r.name,r.brand].filter(Boolean).join(' ');if(query.trim()){setProductQuery(query);void searchProducts(query).then(h=>setProductHits(h.filter(p=>p.code!==r.code))).catch(()=>{/* label fallback remains available */})}return}
+    const weight=basis==='100g'?100:(r.servingG??null)
+    const product:FoodAnalysis={foodName:r.name??'Packaged product',foodCategory:'packaged_snack',brand:r.brand??null,packageQuantity:r.packageQuantity??null,packageGrams:r.packageGrams??null,servingBasis:basis,servingGrams:r.servingG??null,servingLabel:basis==='100g'?'Reference: per 100 g/ml':'Reference: per serving',cookingMethod:'Packaged product',ingredients:[{name:r.name??'Packaged product',portion_description:basis==='100g'?'100 g/ml':'1 declared serving',estimated_grams:weight,confidence:'medium'}],questions:[],nutritionPerServing:nutrients!,sources:[r.source??'Product nutrition label'],matchedIngredients:1,totalIngredients:1,provenance:fromLabel?'user':r.provenance??'manufacturer',partial:false,uncertainty:'medium',disclaimer:'Confirm the product and amount consumed. Unknown nutrients are not zero.',model:'barcode-lookup'}
+    setImage(null);setScanId(crypto.randomUUID());setSaved(false);setSaveError(null);setClarifications({});setPickedRefs({});setAnalysis(product);setIngredients(product.ingredients.map(i=>({name:i.name,portion:i.portion_description,grams:i.estimated_grams==null?'':String(i.estimated_grams)})));setMealName(product.foodName);setPortion('one');setCustomMultiplier(1);setPackageFraction('');setPortionUnit('');setPortionGrams('');setStep('results');setBarcodeMsg(null);setLabelOpen(false)
+  }
+  async function readPackageLabel() {
+    if(!labelPhoto || !labelConsent)return
+    setLabelLoading(true);setLabelError(null)
+    try {
+      if(labelPhoto.size>20*1024*1024)throw new Error('Please choose an image under 20 MB.')
+      const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(labelPhoto)})
+      const parsed=await scanNutritionLabel(await compressImage(data))
+      setLabelName(v=>v.trim()?v:parsed.name??'');setLabelBasis(parsed.basis??'');setLabelWeight(parsed.servingG?String(parsed.servingG):'');setLabelFields(Object.fromEntries(Object.entries(parsed.nutrition).filter(([,v])=>typeof v==='number').map(([k,v])=>[k,String(v)])));setLabelScanned(true)
+    }catch(e){setLabelError(e instanceof Error?e.message:'Unable to read label. Enter the printed values manually.')}
+    finally{setLabelLoading(false)}
+  }
+  function confirmPackageLabel() {
+    if(!labelName.trim() || !labelBasis){setLabelError('Enter the product name and confirm the printed nutrition basis.');return}
+    const read=(key:string)=>{const v=labelFields[key]?.trim();return v && Number.isFinite(Number(v)) && Number(v)>=0?Number(v):null}
+    const nutrition:Nutrition={kcal:read('kcal'),carbs:read('carbs'),sugar:read('sugar'),protein:read('protein'),fat:read('fat'),fibre:read('fibre'),sodium:read('sodium'),satfat:read('satfat'),freeSugar:null}
+    if(!hasNutrition(nutrition)){setLabelError('Enter at least one readable nutrition value.');return}
+    if((nutrition.sugar!=null&&nutrition.carbs!=null&&nutrition.sugar>nutrition.carbs)||(nutrition.satfat!=null&&nutrition.fat!=null&&nutrition.satfat>nutrition.fat)){setLabelError('Check the printed values: sugar cannot exceed carbohydrates, and saturated fat cannot exceed total fat.');return}
+    const weight=Number(labelWeight),pack=Number(labelPackage)
+    useProduct({found:true,name:labelName.trim(),nutrition,servingBasis:labelBasis,servingG:weight>0&&Number.isFinite(weight)?weight:null,packageGrams:pack>0&&Number.isFinite(pack)?pack:null,provenance:'user',source:labelScanned?'User-reviewed nutrition label (AI extraction)':'User-entered nutrition label'},true)
+  }
 
   function handleImageChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
@@ -232,6 +283,7 @@ export default function FoodScanPage() {
         pickedRefs: options?.pickedRefs ?? null,
         foodName: options?.skipVision ? analysis?.foodName : null,
       })
+      if(result.model==='barcode-lookup' && !hasNutrition(result.nutritionPerServing)){startLabel({name:result.foodName});setStep('capture');return}
       setAnalysis(result)
       setIngredients(
         result.ingredients.map((i) => ({ name: i.name, portion: i.portion_description, grams: i.estimated_grams == null ? '' : String(i.estimated_grams) })),
@@ -292,6 +344,7 @@ export default function FoodScanPage() {
   async function handleSave(event: FormEvent) {
     event.preventDefault()
     if (!analysis || saving) return
+    if (!hasNutrition(analysis.nutritionPerServing)) {setSaveError('Complete the nutrition information before saving.');return}
     const edited = ingredients.length !== analysis.ingredients.length || ingredients.some((i,j)=> i.name !== analysis.ingredients[j]?.name || (i.grams === '' ? null : Number(i.grams)) !== analysis.ingredients[j]?.estimated_grams)
     if (edited) { setSaveError('Please recalculate nutrition after changing ingredients or weights.'); return }
     setSaveError(null)
@@ -328,8 +381,8 @@ export default function FoodScanPage() {
           ? `${analysis.partial ? 'partial est.' : 'est.'} ${displayKcal} kcal (food references)`
           : 'energy estimate unavailable') +
         (analysis.uncertainty !== 'low' ? ` · uncertainty ${analysis.uncertainty}` : ''),
-      context: `${mealCategory}${mealNotes ? ` · ${mealNotes}` : ''}${packageFraction ? ` · consumed ${packageFraction} of package` : packagePieces !== 1 ? ` · ${packagePieces} piece(s) eaten` : ''}`,
-      method: 'ai',
+      context: `${mealCategory}${mealNotes ? ` · ${mealNotes}` : ''}${analysis.model==='barcode-lookup' ? ` · consumed ${referenceServingGrams>0 ? (referenceServingGrams*multiplier).toFixed(1)+' g/ml' : multiplier+' serving(s)'}` : ''}`,
+      method: analysis.provenance==='user' ? 'manual' : 'ai',
       nutrition: {
         // Partial estimates keep their AVAILABLE per-nutrient values; only
         // genuinely missing nutrients stay null. Macro-derived approximate
@@ -344,7 +397,7 @@ export default function FoodScanPage() {
         satfat: scaledNow.satfat,
         freeSugar: scaledNow.freeSugar ?? null,
         partial: analysis.partial,
-        reliable: !analysis.partial && analysis.confidence?.level !== 'low' && !/recipe-based estimate|unverified estimate/i.test(analysis.sources.join(' ')),
+        reliable: !analysis.partial && analysis.confidence?.level !== 'low' && !/recipe-based estimate|unverified estimate|generic estimate/i.test(analysis.sources.join(' ')),
         sources: analysis.sources,
         scanId: marker,
         clarifications: Object.keys(clarifications).length ? clarifications : undefined,
@@ -367,6 +420,7 @@ export default function FoodScanPage() {
     setStep('capture')
     setPortion('one')
     setMealName('')
+    setPackageFraction('');setLabelOpen(false);setProductHits([]);setBarcodeMsg(null)
     setSaved(false)
   }
 
@@ -514,61 +568,8 @@ export default function FoodScanPage() {
                       setBarcodeMsg('Searching…')
                       void lookupBarcode(barcode)
                         .then((r) => {
-                          if (!r.found) {
-                            setBarcodeMsg('Product not found. Try product name search or manual entry.')
-                            return
-                          }
-                          // Load the manufacturer-declared product into the
-                          // same review editor as a photo scan: single
-                          // ingredient = the product, nutrition from OFF.
-                          const perServing = r.perServing ?? r.per100
-                          const basis = r.servingBasis ?? '100g'
-                          setBarcodeMsg(null)
-                          const product: FoodAnalysis = {
-                            foodName: r.name ?? 'Product',
-                            foodCategory: 'packaged_snack',
-                            brand: r.brand ?? null,
-                            packageQuantity: r.packageQuantity ?? null,
-                            servingBasis: basis,
-                            servingLabel: basis === 'serving' ? 'per serving' : 'per 100 g',
-                            cookingMethod: 'Packaged product',
-                            ingredients: [
-                              {
-                                name: r.name ?? 'Product',
-                                portion_description: basis === 'serving' ? 'per serving' : 'per 100 g',
-                                estimated_grams: r.servingG ?? (basis === 'serving' ? null : 100),
-                                confidence: 'high',
-                              },
-                            ],
-                            questions: (r.clarificationQuestions ?? []).slice(0, 4),
-                            nutritionPerServing:
-                              perServing ?? {
-                                kcal: null, carbs: null, sugar: null, protein: null,
-                                fat: null, fibre: null, sodium: null, satfat: null,
-                              },
-                            sources: [r.source ?? 'Open Food Facts (manufacturer-declared)'],
-                            matchedIngredients: 1,
-                            totalIngredients: 1,
-                            provenance: r.provenance ?? 'manufacturer',
-                            uncertainty: 'low',
-                            disclaimer:
-                              'Manufacturer-declared values from the product label (Open Food Facts). Values reflect the label, not a laboratory measurement of your portion.',
-                            model: 'barcode-lookup',
-                          }
-                          setScanId(crypto.randomUUID())
-                          setAnalysis(product)
-                          setIngredients(
-                            product.ingredients.map((i) => ({
-                              name: i.name,
-                              portion: i.portion_description,
-                              grams: i.estimated_grams == null ? '' : String(i.estimated_grams),
-                            })),
-                          )
-                          setMealName(product.foodName)
-                          setPortion('one')
-                          setCustomMultiplier(1)
-                          setStep('results')
-                          setBarcodeMsg(null)
+                          if (!r.found) {setBarcodeMsg('Product not found. Search by product name or scan its nutrition label.');startLabel();return}
+                          useProduct(r)
                         })
                         .catch((e: unknown) => {
                           setBarcodeMsg(e instanceof Error ? e.message : 'Lookup failed.')
@@ -583,6 +584,31 @@ export default function FoodScanPage() {
                 {barcodeMsg && <p className="text-xs font-bold text-ink-soft">{barcodeMsg}</p>}
               </div>
             </details>
+            <section className="rounded-card bg-white p-4 shadow-card" aria-label="Packaged product alternatives">
+              <h2 className="text-base font-extrabold text-ink">Find a packaged product</h2>
+              <div className="mt-2 flex gap-2"><input aria-label="Product name, brand and flavour" value={productQuery} onChange={e=>setProductQuery(e.target.value)} placeholder="e.g. MAGGI Kari 79 g" className="min-w-0 flex-1 rounded-xl border p-3 text-sm"/><button type="button" disabled={barcodeLoading||productQuery.trim().length<2} onClick={()=>{setBarcodeLoading(true);setBarcodeMsg(null);setProductHits([]);void searchProducts(productQuery).then(h=>{setProductHits(h);if(!h.length)setBarcodeMsg('No products found. Scan the printed label instead.')}).catch(e=>setBarcodeMsg(e.message)).finally(()=>setBarcodeLoading(false))}} className="rounded-xl bg-ocean-600 px-3 text-sm font-bold text-white">Search</button></div>
+              {barcodeMsg && <p className="mt-2 text-sm text-ink-soft">{barcodeMsg}</p>}
+              {productHits.length>0 && <p className="mt-2 text-xs text-ink-soft">Select only the exact brand, flavour and package that matches yours.</p>}
+              <div className="mt-2 flex flex-col gap-2">{productHits.map((r,i)=><button key={r.code??i} type="button" onClick={()=>{if(r.nutrientsDeclared){useProduct(r)}else{startLabel(r);setBarcodeMsg('Product identified. Please scan the printed label.')}}} className="rounded-xl border border-hairline p-3 text-left"><strong className="block text-sm">{r.name}</strong><span className="text-xs text-ink-soft">{r.packageQuantity??'Size not listed'} · {r.code??'Barcode unknown'} · {r.nutrientsDeclared? 'Nutrition available (may be incomplete)':'Label needed'}</span></button>)}</div>
+              <button type="button" onClick={()=>startLabel()} className="mt-3 min-h-11 w-full rounded-xl border-2 border-ocean-600 text-sm font-bold text-ocean-600">Scan or enter nutrition label</button>
+              {labelOpen && <div className="mt-3 flex flex-col gap-3 rounded-xl bg-ocean-50 p-3">
+                <h3 className="font-extrabold">Nutrition label</h3>
+                <p className="text-xs text-ink-soft">No label available? You can select a generic food reference. Its values are estimates, not verified brand nutrition.</p>
+                <ManualReferencePicker ingredientName={labelName||productQuery||'packaged snack'} onPick={pick=>{useProduct({found:true,name:labelName.trim()||productQuery.trim()||pick.description,nutrition:pick.per100g,servingBasis:'100g',packageGrams:Number(labelPackage)>0?Number(labelPackage):null,provenance:'estimated',source:'Generic estimate (not brand-specific): '+pick.description})}}/>
+                <label className="text-sm font-bold">Package label photo (optional)<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setLabelPhoto(e.target.files?.[0]??null)} className="mt-1 block w-full text-xs"/></label>
+                <label className="flex gap-2 text-sm"><input type="checkbox" checked={labelConsent} onChange={e=>setLabelConsent(e.target.checked)}/>I agree to send this label photo to ILMU AI for extraction.</label>
+                <button type="button" disabled={!labelPhoto||!labelConsent||labelLoading} onClick={()=>void readPackageLabel()} className="rounded-xl bg-ocean-600 p-3 text-sm font-bold text-white disabled:opacity-50">{labelLoading?'Reading label…':'Read nutrition label'}</button>
+                <p className="text-xs text-ink-soft">{labelScanned?'Verify every extracted value against your package.':'Enter the printed values. Leave unknown values blank.'} Use one column only; do not mix dry and prepared values.</p>
+                <label className="text-sm font-bold">Product name<input className="mt-1 block w-full rounded-lg bg-white p-2" value={labelName} onChange={e=>setLabelName(e.target.value)}/></label>
+                <label className="text-sm font-bold">Nutrition basis<select className="mt-1 block w-full rounded-lg bg-white p-2" value={labelBasis} onChange={e=>setLabelBasis(e.target.value as '100g'|'serving'|'')}><option value="">Select the printed basis</option><option value="100g">Per 100 g/ml</option><option value="serving">Per serving</option></select></label>
+                <label className="text-sm font-bold">Serving weight/volume in g/ml (optional)<input type="number" min="0" className="mt-1 block w-full rounded-lg bg-white p-2" value={labelWeight} onChange={e=>setLabelWeight(e.target.value)}/></label>
+                <label className="text-sm font-bold">Total package weight/volume in g/ml (optional)<input type="number" min="0" className="mt-1 block w-full rounded-lg bg-white p-2" value={labelPackage} onChange={e=>setLabelPackage(e.target.value)}/></label>
+                <div className="grid grid-cols-2 gap-2">{labelNutrients.map(({key,label})=><label key={key} className="text-xs font-bold">{label}<input type="number" min="0" step="any" value={labelFields[key]??''} onChange={e=>setLabelFields(old=>({...old,[key]:e.target.value}))} className="mt-1 block w-full rounded-lg bg-white p-2"/></label>)}</div>
+                {labelError&&<p role="alert" className="text-sm text-red-700">{labelError}</p>}
+                <button type="button" disabled={labelLoading} onClick={confirmPackageLabel} className="rounded-xl bg-ocean-600 p-3 text-sm font-bold text-white">Confirm label &amp; calculate</button>
+              </div>}
+            </section>
+
 
 <section aria-label="Capture tips" className="rounded-card bg-ocean-50 p-4">
               <h2 className="text-base font-extrabold text-ink">For a clear food photo</h2>
@@ -782,7 +808,7 @@ export default function FoodScanPage() {
                 <p className="flex items-center gap-1.5 text-xs font-bold text-ink-soft">
                   <Sparkles size={14} strokeWidth={2.2} className="text-ocean-600" aria-hidden="true" />
                   {analysis.model === 'barcode-lookup'
-                    ? 'Product barcode lookup · manufacturer-declared'
+                    ? (analysis.provenance==='user'?'User-confirmed nutrition label':analysis.provenance==='estimated'?'Generic nutrition estimate · not brand-specific':'Packaged product · label data')
                     : `Detected via ILMU Vision${analysis.cookingMethod !== 'unknown' ? ` · ${analysis.cookingMethod}` : ''}`}
                 </p>
                 <h2 className="mt-1 text-xl font-extrabold text-ink">{analysis.foodName}</h2>
@@ -796,7 +822,7 @@ export default function FoodScanPage() {
             </section>
 
             {/* Editable ingredients */}
-            <section aria-label="Ingredients" className="rounded-card bg-white p-4 shadow-card">
+            {analysis.model !== 'barcode-lookup' && <section aria-label="Ingredients" className="rounded-card bg-white p-4 shadow-card">
               <h2 className="text-base font-extrabold text-ink">Ingredients</h2>
               <p className="mt-0.5 text-xs font-bold text-ink-soft">
                 Adjust each ingredient&apos;s weight, remove or add items — including cooking oil,
@@ -899,6 +925,7 @@ export default function FoodScanPage() {
               </p>
             </section>
 
+            }
             {/* Portion confirmation */}
             <section aria-label="Portion size" className="rounded-card bg-white p-4 shadow-card">
               <h2 className="text-base font-extrabold text-ink">Portion size</h2>
@@ -907,7 +934,7 @@ export default function FoodScanPage() {
                   <button
                     key={p.id}
                     type="button"
-                    onClick={() => { setPortion(p.id); if (p.id !== 'custom') setCustomMultiplier(p.multiplier) }}
+                    onClick={() => { setPackageFraction(''); setPortion(p.id); if (p.id !== 'custom') setCustomMultiplier(p.multiplier) }}
                     aria-pressed={portion === p.id}
                     className={`min-h-12 rounded-2xl border-2 px-2 text-sm font-bold transition-colors ${
                       portion === p.id
@@ -927,11 +954,11 @@ export default function FoodScanPage() {
                   <input
                     id="custom-portion"
                     type="range"
-                    min={0.25}
-                    max={5}
-                    step={0.25}
+                    min={Math.min(0.05,customMultiplier)}
+                    max={Math.max(5,customMultiplier)}
+                    step={0.05}
                     value={customMultiplier}
-                    onChange={(e) => setCustomMultiplier(Number(e.target.value))}
+                    onChange={(e) => {setPackageFraction('');setCustomMultiplier(Number(e.target.value))}}
                     className="w-full accent-ocean-600"
                   />
                 </div>
@@ -944,7 +971,7 @@ export default function FoodScanPage() {
                     aria-label="Decrease servings"
                     onClick={() => {
                       setPortion('custom')
-                      setCustomMultiplier((v) => Math.max(0.25, Math.round((v - 0.25) * 100) / 100))
+                      setCustomMultiplier(Math.max(0.01, Math.round((multiplier - 0.25) * 100) / 100))
                     }}
                     className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-xl font-extrabold text-ocean-600 shadow-card"
                   >
@@ -958,7 +985,7 @@ export default function FoodScanPage() {
                     aria-label="Increase servings"
                     onClick={() => {
                       setPortion('custom')
-                      setCustomMultiplier((v) => Math.min(5, Math.round((v + 0.25) * 100) / 100))
+                      setCustomMultiplier(Math.round((multiplier + 0.25) * 100) / 100)
                     }}
                     className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-xl font-extrabold text-ocean-600 shadow-card"
                   >
@@ -1039,9 +1066,9 @@ export default function FoodScanPage() {
               {/* Direct weight entry: grams / millilitres */}
               <div className="mt-3 flex items-center gap-2">
                 <label className="flex flex-1 items-center gap-1 text-xs font-bold text-ink">
-                  Or enter total weight
+                  Or enter total g/ml
                   <input
-                    aria-label="Total meal weight in grams"
+                    aria-label="Total consumed weight or volume"
                     type="number"
                     min="1"
                     max="4999"
@@ -1057,8 +1084,9 @@ export default function FoodScanPage() {
                   onClick={() => {
                     const g = Number(portionGrams)
                     if (Number.isFinite(g) && g > 0 && referenceServingGrams > 0) {
-                      const mult = Math.round((g / referenceServingGrams) * 100) / 100
-                      setCustomMultiplier(Math.min(5, Math.max(0.25, mult)))
+                      const mult = g / referenceServingGrams
+                      setCustomMultiplier(mult)
+                      setPackageFraction('')
                       setPortion('custom')
                     }
                   }}
@@ -1075,87 +1103,15 @@ export default function FoodScanPage() {
             </section>
 
             {/* Nutrition overview */}
-                        {analysis.foodCategory === 'packaged_snack' && (
+            {analysis.model === 'barcode-lookup' && (
               <section aria-label="Packaged product consumption" className="rounded-card bg-white p-4 shadow-card">
-                <h2 className="text-base font-extrabold text-ink">How much did you consume?</h2>
-                <p className="mt-0.5 text-xs font-bold text-ink-soft">
-                  Manufacturer values are for {analysis.servingBasis === 'serving' ? 'one serving' : '100 g/ml'} —
-                  separate from the package size. Choose the fraction you actually ate or the number of pieces;
-                  nutrition recalculates immediately.
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {[['1/4', 0.25], ['1/2', 0.5], ['3/4', 0.75], ['1 (whole package)', 1], ['2 (whole + extra)', 2]].map(([label, frac]) => (
-                    <button
-                      key={String(label)}
-                      type="button"
-                      onClick={() => {
-                        setPackageFraction(String(label))
-                        // Package fraction applies against the whole-package
-                        // weight; manufacturer serving is per-one-serving.
-                        const wholePackageG = analysis.servingGrams ?? referenceServingGrams ?? 0
-                        const perServingG = wholePackageG / (analysis.servingBasis === 'serving' ? Math.max(1, wholePackageG / 40) : 1) || wholePackageG
-                        const servingsEaten = (Number(frac) * wholePackageG) / (perServingG || wholePackageG || 1)
-                        setPortion('custom')
-                        setCustomMultiplier(Math.min(5, Math.max(0.1, Math.round(servingsEaten * 100) / 100)))
-                      }}
-                      aria-pressed={packageFraction === label}
-                      className={`min-h-11 rounded-2xl border-2 px-3 text-sm font-bold transition-colors ${
-                        packageFraction === label
-                          ? 'border-ocean-600 bg-ocean-600 text-white'
-                          : 'border-hairline bg-white text-ink'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <div className="mt-3 flex items-center gap-2">
-                  <span className="text-xs font-bold text-ink">Or pieces eaten:</span>
-                  <button
-                    type="button"
-                    aria-label="Decrease pieces eaten"
-                    onClick={() => { setPackagePieces((v) => Math.max(1, v - 1)); setPortion('custom') }}
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-ocean-50 font-extrabold text-ocean-600"
-                  >
-                    &minus;
-                  </button>
-                  <input
-                    aria-label="Pieces eaten"
-                    type="number"
-                    min="1"
-                    value={packagePieces}
-                    onChange={(e) => { setPackagePieces(Math.max(1, Number(e.target.value) || 1)); setPortion('custom') }}
-                    className="w-16 rounded-lg bg-ocean-50 p-2 text-center text-sm font-bold text-ink"
-                  />
-                  <button
-                    type="button"
-                    aria-label="Increase pieces eaten"
-                    onClick={() => { setPackagePieces((v) => v + 1); setPortion('custom') }}
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-ocean-50 font-extrabold text-ocean-600"
-                  >
-                    <Plus size={16} strokeWidth={2.6} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      // Piece weight estimated from the package: whole package ÷
-                      // typical piece count is unknown, so per-serving weight is
-                      // the best available basis. 1 "piece" ≈ 1 manufacturer serving.
-                      setCustomMultiplier(Math.min(5, Math.max(0.1, packagePieces)))
-                      setPortion('custom')
-                    }}
-                    className="ml-auto min-h-9 rounded-xl bg-ocean-600 px-3 text-xs font-bold text-white"
-                  >
-                    Apply pieces
-                  </button>
-                </div>
-                {(packageFraction || packagePieces !== 1) && (
-                  <p className="mt-2 text-xs font-bold text-ocean-600">
-                    Saved with your record: consumed {packageFraction || `${packagePieces} piece(s)`} of the package.
-                  </p>
-                )}
+                <h2 className="font-extrabold">How much did you consume?</h2>
+                <p className="mt-1 text-xs text-ink-soft">Reference: {analysis.servingBasis==='serving'?'one printed serving':'100 g/ml'}. {referenceServingGrams>0?`Selected amount: ${(referenceServingGrams*multiplier).toFixed(1)} g/ml.`:`Selected amount: ${multiplier} serving(s).`}</p>
+                {analysis.packageGrams && referenceServingGrams>0 ? <div className="mt-3 flex flex-wrap gap-2">{[['¼ package',.25],['½ package',.5],['¾ package',.75],['Whole package',1]].map(([label,f])=><button type="button" key={String(label)} aria-pressed={packageFraction===label} onClick={()=>{setPackageFraction(String(label));setCustomMultiplier(Number(f)*analysis.packageGrams!/referenceServingGrams);setPortion('custom')}} className="rounded-xl border border-ocean-600 px-3 py-2 text-sm font-bold text-ocean-600">{label}</button>)}</div>:<p className="mt-2 text-xs text-ink-soft">Package weight is unknown. Use the printed serving or enter a known consumed amount above.</p>}
+                <button type="button" onClick={()=>{startLabel({name:analysis.foodName,servingG:analysis.servingGrams,packageGrams:analysis.packageGrams});setStep('capture')}} className="mt-3 min-h-11 w-full rounded-xl border border-ocean-600 text-sm font-bold text-ocean-600">Review or scan nutrition label</button>
               </section>
             )}
+            {!hasNutrition(analysis.nutritionPerServing) && <section className="rounded-card bg-white p-4"><p className="font-bold">Nutrition could not be retrieved.</p><p className="text-sm text-ink-soft">Review ingredients or scan the printed label for packaged products. Missing data is not zero.</p><button type="button" className="mt-2 rounded-xl bg-ocean-600 p-3 text-white" onClick={()=>{startLabel({name:analysis.foodName});setStep('capture')}}>Scan or enter nutrition label</button></section>}
 
             <section aria-label="Nutritional information">
               <div className="rounded-card bg-peach-50 p-5 text-center">
@@ -1349,7 +1305,7 @@ export default function FoodScanPage() {
             {(() => {
               const refFor = (key: string) => targets.find(t=>t.key===key)?.value ?? null
               const dailyKcalTarget = refFor('calories')
-              const reliable = !analysis.partial && analysis.confidence?.level !== 'low' && analysis.sources.length > 0 && !/recipe-based estimate|unverified estimate/i.test(analysis.sources.join(' ')) && recordedMeals.every(r=>r.nutrition && (r.method !== 'ai' || r.nutrition.reliable === true))
+              const reliable = !analysis.partial && analysis.confidence?.level !== 'low' && analysis.sources.length > 0 && !/recipe-based estimate|unverified estimate|generic estimate/i.test(analysis.sources.join(' ')) && recordedMeals.every(r=>r.nutrition && (r.method !== 'ai' || r.nutrition.reliable === true))
               const fields = [
                 {label:'Energy', key:'kcal', targetKey:'calories', unit:'kcal'},
                 {label:'Carbohydrates', key:'carbs', targetKey:'carbs', unit:'g'},
@@ -1370,9 +1326,6 @@ export default function FoodScanPage() {
                 const projected = previous === null || meal === null ? null : Math.round((previous+meal)*10)/10
                 return {...f, projected, target:refFor(f.targetKey), previous, meal}
               })
-              const previousWasOver = bars
-                .filter((b) => b.previous !== null && b.target !== null && b.previous > b.target)
-                .map((b) => b.label)
               const amberAlerts = reliable && profile.nutritionAlerts !== false ? bars.flatMap(b=>{
                 const target = targets.find(t=>t.key===b.targetKey)
                 // Upper-limit nutrients: sodium/satfat always; sugar/carbs only
@@ -1380,8 +1333,7 @@ export default function FoodScanPage() {
                 // the auto WHO <10%-energy reference for everyone.
                 const upper = b.targetKey==='sodium' || b.targetKey==='satfat' || b.targetKey==='freeSugar' || (['sugar','carbs'].includes(b.targetKey) && ['professional','user-defined'].includes(target?.source ?? ''))
                 if (!upper || !b.target || b.projected===null || b.projected < b.target*0.8) return []
-                const reduced = b.meal !== null && previousWasOver.includes(b.label)
-                if (reduced) return [{title:`${b.label} now within your reference`,body:`Reducing the portion brought your projected intake to ${b.projected} ${b.unit} / ${b.target} ${b.unit}. Good adjustment.`}]
+                // Already-exceeded daily totals cannot be brought below a limit by adding food.
                 return [{title:`${b.label} ${b.projected>=b.target?'would reach or exceed':'approaching'} your reference`,body:`Projected recorded intake: ${b.projected} ${b.unit} / ${b.target} ${b.unit}. Estimates are approximate; review your portion if needed.`}]
               }) : []
 
@@ -1463,7 +1415,7 @@ export default function FoodScanPage() {
             {/* Save actions */}
             <div className="flex flex-col gap-3">
               {saveError && <p role="alert" className="text-sm text-red-700">{saveError}</p>}
-              <Button type="submit" fullWidth disabled={saving}>
+              <Button type="submit" fullWidth disabled={saving || !hasNutrition(analysis.nutritionPerServing)}>
                 {saving ? 'Saving…' : 'Confirm & Save Meal'}
               </Button>
               <button

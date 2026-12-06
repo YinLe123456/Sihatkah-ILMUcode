@@ -32,6 +32,7 @@ export interface FoodAnalysis {
   brand?: string | null
   /** Declared package quantity/size text from the product label. */
   packageQuantity?: string | null
+  packageGrams?: number | null
   /** How the reference nutrition is expressed. */
   servingBasis?: '100g' | 'serving'
   /** Manufacturer serving size in g/ml when declared. */
@@ -322,6 +323,9 @@ export async function searchReferenceFoods(query: string): Promise<FoodSearchHit
 
 export interface BarcodeResult {
   found: boolean
+  code?: string | null
+  packageGrams?: number | null
+  nutrition?: Nutrition
   name?: string
   brand?: string | null
   /** Full product name with flavour/variant, when distinguishable. */
@@ -345,18 +349,14 @@ export interface BarcodeResult {
 }
 
 /** Look up a packaged product by barcode (Open Food Facts, no AI credits). */
-export async function lookupBarcode(barcode: string): Promise<BarcodeResult> {
-  const { data: sessionData } = await supabase.auth.getSession()
-  const token = sessionData.session?.access_token
-  if (!token) throw new FoodAnalysisError('Please sign in first.', false)
-  if (isDemo()) return { found: false } // no product database in demo mode
-  const { data, error } = await supabase.functions.invoke('analyse-food', {
-    body: { mode: 'barcode', barcode, consent: false },
-    headers: { Authorization: 'Bearer ' + token },
-  })
-  if (error) {
-    const ctx = (error as unknown as { context?: { error?: string } }).context
-    throw new FoodAnalysisError(ctx?.error ?? 'Barcode lookup failed.', false)
-  }
-  return data as BarcodeResult
+async function invokeProduct<T>(body:Record<string,unknown>):Promise<T> {
+  const {data:sessionData}=await supabase.auth.getSession()
+  const token=sessionData.session?.access_token
+  if(!token || isDemo())throw new FoodAnalysisError('Please sign in to use product lookup.',false)
+  const {data,error}=await supabase.functions.invoke('analyse-food',{body,headers:{Authorization:'Bearer '+token}})
+  if(error){const ctx=(error as unknown as {context?:Response}).context;const detail=ctx&&typeof ctx.json==='function'?await ctx.clone().json().catch(()=>null):null;throw new FoodAnalysisError(detail?.error??'Product lookup failed. Please try again.',false)}
+  return data as T
 }
+export async function lookupBarcode(barcode:string):Promise<BarcodeResult>{return invokeProduct({mode:'barcode',barcode})}
+export async function searchProducts(query:string):Promise<BarcodeResult[]>{const r=await invokeProduct<{results:BarcodeResult[]}>({mode:'product-search',query});return r.results??[]}
+export async function scanNutritionLabel(image:string):Promise<{name:string|null,basis:'100g'|'serving'|null,servingG:number|null,nutrition:Nutrition}>{return invokeProduct({mode:'nutrition-label',image,consent:true})}

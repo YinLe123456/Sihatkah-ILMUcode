@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test:nutrition": "node tests/nutrition-engine.test.mjs"
+    "test:nutrition": "node tests/nutrition-engine.test.mjs",
+    "test:products": "node --experimental-strip-types tests/product-nutrition.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
