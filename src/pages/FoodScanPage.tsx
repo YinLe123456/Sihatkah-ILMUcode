@@ -545,7 +545,7 @@ export default function FoodScanPage() {
               </button>
             </div>
 
-                        <details className="rounded-card bg-white p-4 shadow-card" open>
+                        <details className="rounded-card bg-white p-4 shadow-card">
               <summary className="cursor-pointer text-sm font-bold text-ocean-600">
                 Have a packaged product? Look up its barcode
               </summary>
