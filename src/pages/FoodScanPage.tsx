@@ -584,8 +584,9 @@ export default function FoodScanPage() {
                 {barcodeMsg && <p className="text-xs font-bold text-ink-soft">{barcodeMsg}</p>}
               </div>
             </details>
-            <section className="rounded-card bg-white p-4 shadow-card" aria-label="Packaged product alternatives">
-              <h2 className="text-base font-extrabold text-ink">Find a packaged product</h2>
+            <details className="rounded-card bg-white p-4 shadow-card">
+              <summary className="cursor-pointer text-sm font-bold text-ocean-600">Find a packaged product by name</summary>
+              <h2 className="mt-2 text-base font-extrabold text-ink">Find a packaged product</h2>
               <div className="mt-2 flex gap-2"><input aria-label="Product name, brand and flavour" value={productQuery} onChange={e=>setProductQuery(e.target.value)} placeholder="e.g. MAGGI Kari 79 g" className="min-w-0 flex-1 rounded-xl border p-3 text-sm"/><button type="button" disabled={barcodeLoading||productQuery.trim().length<2} onClick={()=>{setBarcodeLoading(true);setBarcodeMsg(null);setProductHits([]);void searchProducts(productQuery).then(h=>{setProductHits(h);if(!h.length)setBarcodeMsg('No products found. Scan the printed label instead.')}).catch(e=>setBarcodeMsg(e.message)).finally(()=>setBarcodeLoading(false))}} className="rounded-xl bg-ocean-600 px-3 text-sm font-bold text-white">Search</button></div>
               {barcodeMsg && <p className="mt-2 text-sm text-ink-soft">{barcodeMsg}</p>}
               {productHits.length>0 && <p className="mt-2 text-xs text-ink-soft">Select only the exact brand, flavour and package that matches yours.</p>}
@@ -607,7 +608,7 @@ export default function FoodScanPage() {
                 {labelError&&<p role="alert" className="text-sm text-red-700">{labelError}</p>}
                 <button type="button" disabled={labelLoading} onClick={confirmPackageLabel} className="rounded-xl bg-ocean-600 p-3 text-sm font-bold text-white">Confirm label &amp; calculate</button>
               </div>}
-            </section>
+            </details>
 
 
 <section aria-label="Capture tips" className="rounded-card bg-ocean-50 p-4">
