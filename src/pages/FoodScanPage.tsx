@@ -491,7 +491,7 @@ export default function FoodScanPage() {
               </button>
             </div>
 
-                        <details className="rounded-card bg-white p-4 shadow-card">
+                        <details className="rounded-card bg-white p-4 shadow-card" open>
               <summary className="cursor-pointer text-sm font-bold text-ocean-600">
                 Have a packaged product? Look up its barcode
               </summary>
@@ -1158,15 +1158,12 @@ export default function FoodScanPage() {
             <section aria-label="Nutritional information">
               <div className="rounded-card bg-peach-50 p-5 text-center">
                 <p className="text-sm font-bold text-ink-soft">
-                  {analysis.partial ? 'Partial estimate (matched items only)' : 'Estimated energy'}
+                  {scaled.kcal === null
+                    ? 'Unavailable'
+                    : analysis.partial
+                      ? 'Partial energy estimate'
+                      : 'Estimated energy'}
                 </p>
-                {analysis.partial && (
-                  <p className="mt-0.5 text-xs font-bold text-amber-700">
-                    {analysis.coverage !== undefined
-                      ? `${Math.round(analysis.coverage * 100)}% of components matched — totals may be incomplete`
-                      : 'Some components could not be matched — totals may be incomplete'}
-                  </p>
-                )}
                 <p className="mt-1 text-4xl font-extrabold text-ink">
                   {scaled.kcal === null ? (
                     <span className="text-2xl">Unavailable</span>
@@ -1175,33 +1172,7 @@ export default function FoodScanPage() {
                   )}
                   <span className="text-lg font-bold text-ink-soft"> kcal</span>
                 </p>
-                <p className="mt-1 text-xs font-bold text-ink-soft">
-                  {analysis.matchedIngredients}/{analysis.totalIngredients} ingredients matched ·
-                  uncertainty: {analysis.uncertainty}
-                  {analysis.uncertainty !== 'low' && analysis.uncertaintyReasons && analysis.uncertaintyReasons.length > 0 && (
-                    <span className="block mt-0.5 font-semibold text-amber-700">
-                      Why: {analysis.uncertaintyReasons.join('; ')}
-                    </span>
-                  )}
-                </p>
-                {analysis.foodCategory === 'packaged_snack' && (
-                  <p className="mt-1 text-xs font-extrabold text-ocean-700">
-                    Manufacturer-declared values (Open Food Facts){analysis.servingBasis === 'serving' ? ' · per serving' : ' · per 100 g/ml'}
-                    {analysis.brand ? ` · ${analysis.brand}` : ''}
-                  </p>
-                )}
-                {/* Concise sugar label for partial estimates */}
-                {analysis.sugarAtLeast && scaled.sugar != null && (
-                  <p className="mt-1 text-xs font-extrabold text-amber-700">
-                    Total sugar is a partial estimate — at least {scaled.sugar} g
-                  </p>
-                )}
-                {analysis.unmatchedIngredients && analysis.unmatchedIngredients.length > 0 && (
-                  <p className="mt-2 text-xs font-bold text-amber-800">
-                    No reference data for: {analysis.unmatchedIngredients.join(', ')} — excluded
-                    from totals (not counted as zero).
-                  </p>
-                )}
+
                 {/* Technical details collapsed for users who want the audit trail */}
                 <details className="mt-2 rounded-xl bg-ocean-50 p-3">
                   <summary className="cursor-pointer text-xs font-bold text-ocean-600">
@@ -1253,6 +1224,7 @@ export default function FoodScanPage() {
                 {nutritionIcons.map(({ key, label, unit, icon: Icon }) => {
                   const raw = scaled[key as keyof typeof scaled]
                   const display = raw === null || raw === undefined ? 'Unavailable' : `${raw} ${unit}`
+                  const partialSugar = key === 'sugar' && analysis.sugarAtLeast && raw !== null
                   return (
                     <div key={key} className="rounded-card bg-white p-4 shadow-card">
                       <span
@@ -1262,7 +1234,9 @@ export default function FoodScanPage() {
                         <Icon size={22} strokeWidth={2} />
                       </span>
                       <p className="text-sm font-semibold text-ink-soft">{label}</p>
-                      <p className="mt-0.5 text-xl font-extrabold text-ink">{display}</p>
+                      <p className="mt-0.5 text-xl font-extrabold text-ink">
+                        {partialSugar ? `At least ${raw}` : display}
+                      </p>
                     </div>
                   )
                 })}
