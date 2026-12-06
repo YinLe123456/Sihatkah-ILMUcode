@@ -8,7 +8,7 @@
 
 **AI-Powered Personalised Nutrition & Health Monitoring Companion**
 
-Developer: **Tan Yin Le** · Competition: **ILMUcode: Jom Bina 2026**
+Developer: **Group 888 (Tan Yin Le)** · Competition: **ILMUcode: Jom Bina 2026**
 
 🌐 **[Live Application](https://sihatkah.vercel.app)** · 🌐 **[GitHub Pages](https://yinle123456.github.io/Sihatkah-ILMUcode/)** · 📦 **[Repository](https://github.com/YinLe123456/Sihatkah-ILMUcode)** · 🎬 **[Demo Video](#)** *(placeholder — add link)* · 👤 **[Real User Proof](#8-real-user-validation)** *(placeholder — add link)*
 
