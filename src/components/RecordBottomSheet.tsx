@@ -7,10 +7,8 @@ import {
   ChevronRight,
   Droplet,
   HeartPulse,
-  Mic,
   Pencil,
   ScanLine,
-  Sparkles,
   Thermometer,
   Utensils,
   Weight,
@@ -27,8 +25,6 @@ import { analyseLipidReport, analyseLipidReportText, compressReportImage, extrac
 import { FileText } from 'lucide-react'
 import MedicalDeviceScan from './MedicalDeviceScan'
 import type { DeviceType } from './MedicalDeviceScan'
-import { startRecording, transcribeRecording } from '../services/voiceRecord'
-import type { VoiceRecord } from '../services/voiceRecord'
 
 export interface RecordDraft {
   category: string
@@ -143,21 +139,9 @@ export default function RecordBottomSheet({
   const [reportError, setReportError] = useState('')
   const [reportInfo, setReportInfo] = useState<ExtractedLipidPanel | null>(null)
 
-  // Voice flow state
-  const [phase, setPhase] = useState<'idle' | 'recording' | 'processing' | 'done'>('idle')
-  const [seconds, setSeconds] = useState(0)
-  const [transcript, setTranscript] = useState('')
-  const [missingInfo, setMissingInfo] = useState<string[]>([])
   const [voiceError, setVoiceError] = useState('')
   const [saving, setSaving] = useState(false)
-  const [voiceConsent, setVoiceConsent] = useState(false)
-  const [voiceRecords, setVoiceRecords] = useState<VoiceRecord[]>([])
   const [voiceUnit,setVoiceUnit] = useState(editRecord?.unit === 'mg/dL' ? 'mg/dL' : 'mmol/L')
-  const recording = useRef<Awaited<ReturnType<typeof startRecording>> | null>(null)
-  const generation = useRef(0)
-  function cancelVoice() { generation.current++; recording.current?.cancel(); recording.current = null }
-  useEffect(() => () => { generation.current++; recording.current?.cancel(); recording.current = null }, [])
-  useEffect(() => { if (!open || step !== 'voice') cancelVoice() }, [open, step])
 
   // Medication intake selection (manual form)
   const [medScheduleId, setMedScheduleId] = useState('')
@@ -185,20 +169,9 @@ export default function RecordBottomSheet({
     }
   }, [open, onClose])
 
-  // Recording timer
-  useEffect(() => {
-    if (phase !== 'recording') return
-    const t = window.setInterval(() => setSeconds((s) => s + 1), 1000)
-    return () => window.clearInterval(t)
-  }, [phase])
-
   useEffect(() => {
     if (!open) {
       setStep(editing ? 'form' : 'options')
-      setPhase('idle')
-      setSeconds(0)
-      setTranscript('')
-      setMissingInfo([])
       setNote('')
       setValue2('')
       setPulse('')
@@ -211,8 +184,6 @@ export default function RecordBottomSheet({
       setTime(editRecord?.time ?? nowTime())
       setDate(editRecord?.date ?? defaultDate ?? todayIso())
       setMethod(editRecord?.method ?? 'manual')
-      setVoiceConsent(false)
-      setVoiceRecords([])
       setVoiceError('')
       setVoiceUnit('mmol/L')
       setMedScheduleId('')
@@ -233,41 +204,7 @@ export default function RecordBottomSheet({
   const selectedCategory = categoryOptions.find((c) => c.id === category)
   const needsValue = Boolean(selectedCategory?.unit)
 
-  function startVoice() {
-    setMethod('voice'); setStep('voice'); setPhase('idle'); setVoiceError(''); setTranscript(''); setVoiceRecords([]); setNutrition(undefined); setValue(''); setValue2(''); setMissingInfo([])
-  }
-  async function beginVoice() {
-    if (!voiceConsent) return
-    cancelVoice(); const run = generation.current
-    setVoiceError(''); setSeconds(0); setPhase('processing')
-    try {
-      const handle = await startRecording()
-      if (run !== generation.current) { handle.cancel(); return }
-      recording.current = handle; setPhase('recording')
-    } catch (err) { if (run === generation.current) {setVoiceError(err instanceof Error ? err.message : 'Microphone unavailable.'); setPhase('idle')} }
-  }
-  function selectVoiceRecord(r: VoiceRecord) {
-    const cat = r.category === 'temperature' ? 'note' : r.category
-    setCategory(cat); setTitle(r.title || ''); setDescription(r.description || ''); setContext(r.context || '')
-    setTime(r.time && /^([01]\d|2[0-3]):[0-5]\d$/.test(r.time) ? r.time : nowTime())
-    const [first,second] = String(r.value ?? '').split('/')
-    setValue(first); setValue2(second ?? ''); setNutrition(undefined)
-    if (cat === 'cholesterol') {
-      // Voice-extracted lipid values: put the primary value in total
-      // cholesterol; the description carries the full spoken panel. The user
-      // reviews and corrects each field before saving.
-      setLipid((prev) => ({ ...prev, totalCholesterol: first ?? '', ldl: prev.ldl }))
-      setLipidUnit(r.unit === 'mg/dL' ? 'mg/dL' : 'mmol/L')
-      if (/fast/i.test(r.context ?? '')) setLipidFasting('fasting')
-      setVoiceUnit('')
-      setMissingInfo((r.confidence === 'low' ? ['Please verify the extracted lipid values.'] : []).concat(['Confirm each lipid value in the panel fields.']))
-      return
-    }
-    setVoiceUnit(r.unit === 'mg/dL' ? 'mg/dL' : r.unit === 'mmol/L' ? 'mmol/L' : '')
-    setMissingInfo((r.confidence === 'low' ? ['Please verify the extracted information.'] : []).concat(cat === 'glucose' && !r.unit ? ['Confirm glucose unit.'] : []))
-    if (r.category === 'temperature') setDescription(`${r.value ?? ''} ${r.unit ?? ''} ${r.description ?? ''}`.trim())
-  }
-  // ---- AI blood-report extraction (cholesterol) ----
+  // ---- AI blood-report extraction (cholesterol) — image, PDF, DOCX/DOC ----
   async function runReportScan(file: File) {
     setReportError('')
     if (file.size > 20 * 1024 * 1024) { setReportError('File is too large (max 20 MB).'); return }
@@ -292,7 +229,7 @@ export default function RecordBottomSheet({
       // Populate the confirmation form. The Edge Function returns values in
       // the report's own unit (converted to mmol/L only if the report stated
       // mg/dL) — do NOT convert again here (that was the double-conversion
-      // bug: mmol/L values were treated as mg/dL and shrank ~40×).
+      // bug: mmol/L values were treated as mg/dL and shrank ~40x).
       setLipidUnit(extracted.unitDetected === 'mg/dL' ? 'mg/dL' : 'mmol/L')
       setLipid({
         totalCholesterol: extracted.totalCholesterol == null ? '' : String(extracted.totalCholesterol),
@@ -313,19 +250,6 @@ export default function RecordBottomSheet({
       setReportPhase('idle')
       setReportError(err instanceof Error ? err.message : 'Report analysis failed.')
     }
-  }
-
-  async function stopVoice() {
-    const handle = recording.current; if (!handle) return
-    recording.current = null; const run = generation.current; setPhase('processing')
-    try {
-      const audio = await handle.stop()
-      const result = await transcribeRecording(audio.dataUrl,audio.mimeType)
-      if (run !== generation.current) return
-      setTranscript(result.transcript); setVoiceRecords(result.records)
-      if (!result.records.length) throw new Error('No health records were recognised. Try again or enter manually.')
-      selectVoiceRecord(result.records[0]); setPhase('done')
-    } catch (err) { if (run === generation.current) {setVoiceError(err instanceof Error ? err.message : 'Transcription failed.'); setPhase('idle')} }
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -447,8 +371,6 @@ export default function RecordBottomSheet({
     } catch { setVoiceError('Record could not be saved. Please retry.') } finally { setSaving(false) }
   }
 
-  const timerLabel = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
-
   return (
     <div
       className="animate-fade-in fixed inset-0 z-50 flex items-end justify-center bg-ink/40"
@@ -506,18 +428,6 @@ export default function RecordBottomSheet({
                 </span>
               </span>
               <ScanLine size={20} strokeWidth={2.2} aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={startVoice}
-              className="flex min-h-20 w-full items-center gap-3 rounded-2xl bg-ocean-50 px-5 py-4 text-left transition-colors hover:bg-ocean-100"
-            >
-              <Mic size={28} strokeWidth={2} className="shrink-0 text-ocean-600" aria-hidden="true" />
-              <span className="min-w-0 flex-1">
-                <span className="block text-lg font-bold text-ink">Speak to Record</span>
-                <span className="block text-sm text-ink-soft">Tell us about your health naturally.</span>
-              </span>
             </button>
 
             <button
@@ -731,119 +641,6 @@ export default function RecordBottomSheet({
             })) === true
           }}
         />}
-
-        {/* Step: voice */}
-        {step === 'voice' && (
-          <div className="py-2 text-center">
-            <div className="relative mx-auto flex h-28 w-28 items-center justify-center">
-              {phase === 'recording' && (
-                <span className="absolute inset-0 animate-ping rounded-full bg-ocean-600/20" aria-hidden="true" />
-              )}
-              <span
-                className={`flex h-24 w-24 items-center justify-center rounded-full ${
-                  phase === 'recording' ? 'bg-ocean-600 text-white' : 'bg-ocean-50 text-ocean-600'
-                }`}
-                aria-hidden="true"
-              >
-                <Mic size={44} strokeWidth={2} />
-              </span>
-            </div>
-            <p className="mt-3 text-2xl font-extrabold text-ink" aria-live="polite">
-              {phase === 'recording' && timerLabel}
-              {phase === 'processing' && 'Processing…'}
-              {phase === 'done' && 'Done!'}
-            </p>
-            <p className="mt-1 text-sm font-bold text-ink-soft">
-              English · Bahasa Melayu · Mandarin · mixed languages supported
-            </p>
-
-            {voiceError && <p role="alert" className="mt-3 text-sm text-red-700">{voiceError}</p>}
-            {phase === 'idle' && <div className="mt-4 flex flex-col gap-3 text-left"><label className="flex gap-2 text-sm"><input type="checkbox" checked={voiceConsent} onChange={e=>setVoiceConsent(e.target.checked)}/>I consent to sending this recording to the AI service for transcription.</label><Button fullWidth disabled={!voiceConsent} onClick={()=>void beginVoice()}>Start Recording</Button><Button fullWidth onClick={()=>{setMethod('manual');setStep('form')}}>Enter manually</Button></div>}
-            {phase === 'recording' && (
-              <div className="mt-5 flex flex-col gap-3">
-                <Button fullWidth onClick={stopVoice}>
-                  Stop Recording
-                </Button>
-                <button
-                  type="button"
-                  onClick={() => setStep('options')}
-                  className="min-h-12 text-center text-base font-bold text-ink-soft"
-                >
-                  Cancel
-                </button>
-              </div>
-            )}
-
-            {phase === 'processing' && (
-              <p className="mt-5 flex items-center justify-center gap-2 text-base font-bold text-ocean-600">
-                <Sparkles size={18} strokeWidth={2} className="animate-pulse" aria-hidden="true" />
-                Transcribing your recording…
-              </p>
-            )}
-
-            {phase === 'done' && (
-              <div className="mt-4 text-left">
-                <p className="text-xs font-bold uppercase tracking-wide text-ink-soft">Transcript</p>
-                <p className="mt-1 rounded-2xl bg-peach-50 px-4 py-3 text-base font-bold text-ink">
-                  “{transcript}”
-                </p>
-                <p className="mt-2 text-xs font-bold text-ink-soft">
-                  Review the transcription and confirm the extracted values before saving.
-                </p>
-
-                {voiceRecords.length > 1 && <div className="mt-3 flex flex-col gap-2"><p className="text-sm">Select a record to review and save individually.</p>{voiceRecords.map((r,i)=><button key={i} className="rounded-xl bg-ocean-50 p-2 text-sm" onClick={()=>selectVoiceRecord(r)}>{r.title || r.category} {r.value ?? ""}</button>)}</div>}
-                <div className="mt-4 rounded-2xl bg-white p-4 ring-2 ring-ocean-50">
-                  <p className="text-xs font-bold uppercase tracking-wide text-ink-soft">
-                    Extracted record (editable)
-                  </p>
-                  <p className="mt-1 text-lg font-extrabold text-ink">
-                    {categoryOptions.find((c) => c.id === category)?.label}
-                    {value ? ` · ${value}` : ''}
-                  </p>
-                  {nutrition && (
-                    <p className="mt-1 text-sm font-bold text-ocean-600">
-                      ≈ {nutrition.kcal} kcal estimated
-                    </p>
-                  )}
-                </div>
-
-                {missingInfo.length > 0 && (
-                  <div className="mt-3 rounded-2xl bg-amber-50 p-3">
-                    <p className="text-sm font-extrabold text-amber-800">Missing information</p>
-                    <ul className="mt-1 list-inside list-disc text-sm text-amber-900">
-                      {missingInfo.map((m) => (
-                        <li key={m}>{m}</li>
-                      ))}
-                    </ul>
-                    <p className="mt-1 text-xs font-bold text-amber-800">
-                      You can add these in the next step, or skip them.
-                    </p>
-                  </div>
-                )}
-
-                <div className="mt-5 flex flex-col gap-3">
-                  <Button fullWidth onClick={() => setStep('form')}>
-                    Edit &amp; Confirm Record
-                  </Button>
-                  <button
-                    type="button"
-                    onClick={startVoice}
-                    className="min-h-12 text-center text-base font-bold text-ocean-600"
-                  >
-                    Record again
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStep('options')}
-                    className="min-h-12 text-center text-base font-bold text-ink-soft"
-                  >
-                    Back to options
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
 
         {/* Step: review */}
         {step === 'review' && (
