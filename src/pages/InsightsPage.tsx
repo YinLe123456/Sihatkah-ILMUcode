@@ -63,28 +63,17 @@ function TrendChart({ title, unit, data, color = '#35658F', target }: {
   const y = (v: number) => bottom - (v - low) / (high - low) * (bottom - top)
   const ticks = Array.from({length: 5}, (_, i) => low + (high-low)*i/4)
   const labelIndices = new Set(Array.from({length: Math.min(5, data.length)}, (_, i) => Math.round(i * (data.length - 1) / Math.max(1, Math.min(5, data.length)-1))))
-  // Solid segments for consecutive recorded values; gaps (null days) split the
-  // line but are bridged by a DASHED connector between the surrounding real
-  // readings — measurements are never interpolated or filled with zeros.
-  const segments: string[] = []
-  const connectors: string[] = []
-  let current: string[] = []
-  let lastReal: { i: number; v: number } | null = null
+  // Continuous solid line connecting actual recorded measurements across
+  // missing dates: every real reading is plotted at its chronological
+  // x-position and consecutive real readings are joined directly — missing
+  // days are never filled with zeros or fabricated values, they simply have
+  // no dot of their own.
+  const points: string[] = []
   data.forEach((d,i) => {
-    if (d.value === null || !Number.isFinite(d.value)) {
-      if (current.length > 1) segments.push(current.join(' '))
-      current = []
-      return
-    }
-    // Bridge across the gap just ended: dashed line from the last real
-    // reading before the nulls to this one. Chronological x-spacing preserved.
-    if (lastReal && current.length === 0) {
-      connectors.push(`${x(lastReal.i)},${y(lastReal.v)} ${x(i)},${y(d.value)}`)
-    }
-    lastReal = { i, v: d.value }
-    current.push(`${x(i)},${y(d.value)}`)
+    if (d.value === null || !Number.isFinite(d.value)) return
+    points.push(`${x(i)},${y(d.value)}`)
   })
-  if (current.length > 1) segments.push(current.join(' '))
+  const segments = points.length > 1 ? [points.join(' ')] : []
   const fmt = (v: number) => Number(v.toFixed(1)).toLocaleString('en-GB')
   return (
     <div className="min-w-0 rounded-card bg-white p-4 shadow-card">
@@ -104,7 +93,6 @@ function TrendChart({ title, unit, data, color = '#35658F', target }: {
           <line x1={left} x2={left} y1={top} y2={bottom} stroke="#94A3B8" />
           {safeTarget !== null && <line x1={left} x2={right} y1={y(safeTarget)} y2={y(safeTarget)} stroke="#C2703D" strokeDasharray="6 4" />}
           {segments.map((points,i) => <polyline key={i} points={points} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" />)}
-          {connectors.map((points,i) => <polyline key={'c'+i} points={points} fill="none" stroke={color} strokeWidth="1.5" strokeDasharray="5 5" opacity={0.55} />)}
           {data.map((d,i) => d.value !== null && Number.isFinite(d.value) ? <circle key={i} cx={x(i)} cy={y(d.value)} r="4.5" fill={color} stroke="white" strokeWidth="1"><title>{d.label}: {fmt(d.value)} {unit}</title></circle> : null)}
           {data.map((d,i) => labelIndices.has(i) ? <text key={i} x={x(i)} y={bottom+16} textAnchor={i===0 && data.length>1 ? 'start' : i===data.length-1 && data.length>1 ? 'end' : 'middle'} fontSize="10" fill="#64748B">{d.label}</text> : null)}
         </svg>
