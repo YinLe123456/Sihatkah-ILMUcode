@@ -104,11 +104,11 @@ function NutrientBar({
 }
 
 /** Lightweight food plate illustration for the hero. */
-/** Food-themed icon for a meal card, chosen from the meal title/category.
- *  Drinks (teh tarik, coffee, juice, soft drinks) get a cup icon. */
-function foodIconFor(title: string): LucideIcon {
-  const t = title.toLowerCase()
-  if (/milk tea|teh tarik|coffee|kopi|milo|juice|bubble tea|boba|soft drink|soda|water|tea|latte|smoothie/.test(t)) return CupSoda
+/** Food-themed icon for a meal card, chosen from the record category first
+ *  (drink category → cup icon), then the meal title keywords. */
+function foodIconFor(title: string, category?: string): LucideIcon {
+  const t = `${title} ${category ?? ''}`.toLowerCase()
+  if (category === 'beverage' || /milk tea|teh tarik|coffee|kopi|milo|juice|bubble tea|boba|soft drink|soda|water|tea|latte|smoothie/.test(t)) return CupSoda
   if (/chocolate|candy|sweet|gula/.test(t)) return Candy
   if (/apple|banana|fruit|pisang|epal|orange/.test(t)) return Apple
   if (/cake|dessert|pastry|kuih|ice cream|biscuit|cookie/.test(t)) return Croissant
@@ -328,7 +328,7 @@ export default function FoodDiaryPage() {
                       className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-peach-50 text-lg font-extrabold text-peach-600"
                       aria-hidden="true"
                     >
-                      {(() => { const I = foodIconFor(meal.title); return <I size={22} strokeWidth={2.2} /> })()}
+                      {(() => { const I = foodIconFor(meal.title, meal.category); return <I size={22} strokeWidth={2.2} /> })()}
                     </span>
                   )}
                   <div className="min-w-0 flex-1">
@@ -477,7 +477,7 @@ export default function FoodDiaryPage() {
                           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-peach-50 text-peach-600"
                           aria-hidden="true"
                         >
-                          {(() => { const I = foodIconFor(meal.title); return <I size={22} strokeWidth={2.2} /> })()}
+                          {(() => { const I = foodIconFor(meal.title, meal.category); return <I size={22} strokeWidth={2.2} /> })()}
                         </span>
                       )}
                       <div className="min-w-0 flex-1">
