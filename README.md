@@ -10,7 +10,18 @@
 
 Developer: **Tan Yin Le** · Competition: **ILMUcode: Jom Bina 2026**
 
-🌐 **[Live Application](https://yinle123456.github.io/Sihatkah-ILMUcode/)** · 📦 **[Repository](https://github.com/YinLe123456/Sihatkah-ILMUcode)** · 🎬 **[Demo Video](#)** *(placeholder — add link)* · 👤 **[Real User Proof](#8-real-user-validation)** *(placeholder — add link)*
+🌐 **[Live Application](https://sihatkah.vercel.app)** · 🌐 **[GitHub Pages](https://yinle123456.github.io/Sihatkah-ILMUcode/)** · 📦 **[Repository](https://github.com/YinLe123456/Sihatkah-ILMUcode)** · 🎬 **[Demo Video](#)** *(placeholder — add link)* · 👤 **[Real User Proof](#8-real-user-validation)** *(placeholder — add link)*
+
+| Submission material | Link / details |
+|---|---|
+| Live application | [Open Sihatkah](https://sihatkah.vercel.app) |
+| Demo video (maximum 2 minutes) | *(add link)* |
+| Real user proof | *(add consented user video link)* |
+| Demo account (optional) | Share credentials privately with judges; alternatively register a new account. |
+
+**Target user:** Malaysian adults managing diabetes, hypertension or high cholesterol who want a simpler way to understand everyday food choices and record health measurements.
+
+> **Try it:** open the live application, register, complete your health profile, then tap **Record → Scan Meal**. Review the analysis, confirm your portion, save the meal and open your diary.
 
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
