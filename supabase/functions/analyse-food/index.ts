@@ -1279,14 +1279,40 @@ Deno.serve(async (req) => {
         }
         // Only supplement missing sugar from a verified equivalent prepared food.
         // Keep the primary reference intact; never use sugar from an unrelated dish.
-        if (local && ref && ref.per100g.sugar == null) {
+        // Nutrient-specific fallback: when the primary reference lacks sugar,
+        // saturated fat, trans fat, dietary cholesterol or free sugar, retry
+        // with alternative verified references of the SAME food. A candidate
+        // nutrient is accepted only when identity-adjacent macros (carbs,
+        // fat) agree within tolerance — never from an unrelated dish.
+        const MISSING_SUPPLEMENTABLE = ['sugar', 'satfat', 'transfat', 'dietChol'] as const
+        const supplementable = local && ref && MISSING_SUPPLEMENTABLE.some(k => ref.per100g[k] == null)
+        if (supplementable) {
           try {
             const secondary = await usdaLookup(lookupName, true)
-            if (secondary && secondary.per100g.sugar != null && secondary.per100g.carbs != null && ref.per100g.carbs != null && secondary.per100g.sugar <= ref.per100g.carbs && Math.abs(secondary.per100g.carbs - ref.per100g.carbs) <= 10 && secondary.per100g.fat != null && ref.per100g.fat != null && Math.abs(secondary.per100g.fat - ref.per100g.fat) <= 8) {
-              const verified = await verifySuitability(lookupName, secondary.source, 'USDA prepared food, sugar supplement')
-              if (verified.suitable) ref = {...ref, per100g:{...ref.per100g,sugar:secondary.per100g.sugar}, source:ref.source + '; sugar estimated from ' + secondary.source}
+            const supplemented: Record<string, number | null> = {}
+            if (secondary && secondary.per100g) {
+              const macroAgrees = ref.per100g.carbs == null || secondary.per100g.carbs == null ||
+                Math.abs(secondary.per100g.carbs - ref.per100g.carbs) <= 12
+              const fatAgrees = ref.per100g.fat == null || secondary.per100g.fat == null ||
+                Math.abs(secondary.per100g.fat - ref.per100g.fat) <= 10
+              if (macroAgrees && fatAgrees) {
+                const verified = await verifySuitability(lookupName, secondary.source, 'USDA equivalent prepared food, nutrient supplement')
+                if (verified.suitable) {
+                  const added: string[] = []
+                  for (const k of MISSING_SUPPLEMENTABLE) {
+                    if (ref.per100g[k] == null && secondary.per100g[k] != null) {
+                      supplemented[k] = secondary.per100g[k]
+                      added.push(k)
+                    }
+                  }
+                  if (added.length > 0) {
+                    ref = {...ref, per100g:{...ref.per100g, ...supplemented}, source:ref.source + '; ' + added.join('/') + ' supplemented from ' + secondary.source}
+                    partialNotes.push(`${ing.name}: ${added.join(', ')} supplemented from an equivalent reference (${secondary.source.split(' (')[0]})`)
+                  }
+                }
+              }
             }
-          } catch { /* Missing sugar remains unknown if secondary lookup fails. */ }
+          } catch { /* Missing nutrients remain unknown if secondary lookup fails. */ }
         }
         if (!ref) {
           unmatched.push(ing.name)

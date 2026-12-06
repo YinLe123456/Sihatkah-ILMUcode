@@ -1455,31 +1455,41 @@ export default function FoodScanPage() {
                     </p>
                     <div className="mt-3 flex flex-col gap-3">
                       {bars.map(({ label, projected, target, unit, previous, meal }) => {
-                        const pct =
-                          target && target > 0 && projected !== null
-                            ? Math.min(100, Math.round((projected / target) * 100))
-                            : 0
+                        const hasData = projected !== null
+                        const pct = hasData && target && target > 0
+                          ? Math.min(100, Math.round((projected / target) * 100))
+                          : 0
+                        // Total sugar is a partial sum — display as a floor.
+                        const atLeast = label === 'Total sugar' && analysis.sugarAtLeast
                         return (
                           <div key={label}>
                             <div className="flex items-baseline justify-between gap-2">
                               <p className="text-sm font-bold text-ink">
                                 {label}
-                                {label === 'Total sugar' && analysis.sugarAtLeast && ' (at least)'}
+                                {atLeast && ' (at least)'}
                               </p>
                               <p className="shrink-0 text-sm font-extrabold text-ink">
-                                {projected === null ? 'Incomplete data' : `${label === 'Total sugar' && analysis.sugarAtLeast ? '≥ ' : ''}${projected} ${unit}`} 
+                                {projected === null
+                                  ? '—'
+                                  : `${atLeast ? '≥ ' : ''}${projected} ${unit}`}
                                 {target !== null && (
-                                  <span className="font-semibold text-ink-soft"> / {target}</span>
+                                  <span className="font-semibold text-ink-soft"> / {target} {unit}</span>
                                 )}
                               </p>
                             </div>
-                            <p className="mt-1 text-xs text-ink-soft">Recorded: {previous === null ? 'unknown' : `${previous} ${unit}`} · This meal: {meal === null ? 'unknown' : `${meal} ${unit}`}</p>
-                            <div className="mt-1 h-2 w-full rounded-full bg-ocean-50">
-                              <div
-                                className={`h-2 rounded-full transition-all ${reliable && target && pct >= 100 && amberAlerts.some(a=>a.title.startsWith(label)) ? 'bg-amber-500' : 'bg-ocean-600'}`}
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
+                            <p className="mt-1 text-xs text-ink-soft">
+                              {projected === null
+                                ? 'Insufficient nutrition data'
+                                : `Recorded: ${previous === null ? 'unknown' : `${previous} ${unit}`} · This meal: ${meal === null ? 'unknown' : `${meal} ${unit}`}`}
+                            </p>
+                            {hasData && (
+                              <div className="mt-1 h-2 w-full rounded-full bg-ocean-50">
+                                <div
+                                  className={`h-2 rounded-full transition-all ${reliable && target && pct >= 100 && amberAlerts.some(a=>a.title.startsWith(label)) ? 'bg-amber-500' : 'bg-ocean-600'}`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            )}
                           </div>
                         )
                       })}
