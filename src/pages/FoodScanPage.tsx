@@ -527,6 +527,7 @@ export default function FoodScanPage() {
                             foodName: r.name ?? 'Product',
                             foodCategory: 'packaged_snack',
                             brand: r.brand ?? null,
+                            packageQuantity: r.packageQuantity ?? null,
                             servingBasis: basis,
                             servingLabel: basis === 'serving' ? 'per serving' : 'per 100 g',
                             cookingMethod: 'Packaged product',
@@ -538,7 +539,7 @@ export default function FoodScanPage() {
                                 confidence: 'high',
                               },
                             ],
-                            questions: [],
+                            questions: (r.clarificationQuestions ?? []).slice(0, 4),
                             nutritionPerServing:
                               perServing ?? {
                                 kcal: null, carbs: null, sugar: null, protein: null,

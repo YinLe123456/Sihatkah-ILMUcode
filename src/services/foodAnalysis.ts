@@ -30,6 +30,8 @@ export interface FoodAnalysis {
   foodName: string
   foodCategory?: FoodCategory
   brand?: string | null
+  /** Declared package quantity/size text from the product label. */
+  packageQuantity?: string | null
   /** How the reference nutrition is expressed. */
   servingBasis?: '100g' | 'serving'
   /** Manufacturer serving size in g/ml when declared. */
@@ -330,6 +332,8 @@ export interface BarcodeResult {
   ingredientsText?: string | null
   /** Count of core nutrients declared on the product label (0-8). */
   nutrientsDeclared?: number
+  /** Targeted clarification questions for this product category. */
+  clarificationQuestions?: string[]
   /** True when fewer than half the core nutrients are declared on the label. */
   incompleteNutrition?: boolean
   servingBasis?: '100g' | 'serving'
