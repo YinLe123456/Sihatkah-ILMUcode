@@ -549,6 +549,9 @@ const BAD_PREPARATION = [
   'candied', 'dehydrated', 'powder', 'dried', 'benedict', 'creamed',
   'deviled', 'pickled', 'glazed', 'sweetened', 'baby', 'fried pie',
   'flavored', 'flavoured', 'drink', 'juice cocktail', 'pie filling',
+  // Dry/uncooked forms carry 2-4x the energy of cooked equivalents —
+  // applying them to vision-estimated cooked weights inflated totals.
+  'dry', 'uncooked', 'unprepared', 'instant',
 ]
 
 /**
@@ -854,7 +857,8 @@ function offNutrients(p: OffProduct): IngredientNutrients & { perServing?: Ingre
     fat: num(n['fat_100g']),
     satfat: num(n['saturated-fat_100g']),
     transfat: num(n['trans-fat_100g']),
-    dietChol: num(n['cholesterol_100g']) !== null ? Math.round(((num(n['cholesterol_100g']) as number) * 1000) * 10) / 10 : null, // OFF cholesterol is g? mg field: keep raw mg
+    // OFF cholesterol_100g is already in mg — do not multiply.
+    dietChol: num(n['cholesterol_100g']),
     fibre: num(n['fiber_100g']),
   }
   const perServing: IngredientNutrients = {
@@ -1152,6 +1156,7 @@ Deno.serve(async (req) => {
     }
     const covered: (keyof IngredientNutrients)[] = []
 
+    let forcedClarification = false
     const nutrientReliability: Partial<Record<keyof IngredientNutrients, { sources: number; qualitySum: number }>> = {}
     // Per-nutrient reliability: which source supplied each nutrient and how
     // trustworthy that source is for that nutrient (whole-dish references are
@@ -1251,6 +1256,27 @@ Deno.serve(async (req) => {
           continue
         }
         let ref = local?.result ?? await usdaLookup(lookupName, true)
+
+        // ---- Cooking-yield correction (universal, description-driven) ----
+        // A matched USDA row described as raw/dry/uncooked holds 2-4x the
+        // nutrients of its cooked equivalent. Vision reports COOKED weights,
+        // so dilute per-100g values by the standard cooked-yield ratio for the
+        // food type instead of silently inflating totals.
+        let per100gAdj = ref.per100g
+        const refDesc = (ref.source + ' ' + ing.name).toLowerCase()
+        const isDryRef = /\b(raw|dry|uncooked|unprepared)\b/i.test(refDesc)
+        const isCookedFood = /cooked|steamed|boiled|blanched|simmered/i.test(ing.name) || /fried|boiled|steamed/i.test(vision.cooking_method)
+        if (isDryRef && isCookedFood) {
+          let yieldFactor = 0.4
+          if (/\b(noodle|pasta|spaghetti|macaroni)\b/i.test(refDesc)) yieldFactor = 0.42
+          else if (/\b(rice|grain|barley|quinoa)\b/i.test(refDesc)) yieldFactor = 0.4
+          else if (/\b(bean|legume|lentil|chickpea|pea)\b/i.test(refDesc)) yieldFactor = 0.45
+          per100gAdj = { ...ref.per100g }
+          for (const k of Object.keys(per100gAdj) as (keyof IngredientNutrients)[]) {
+            if (per100gAdj[k] != null) per100gAdj[k] = Math.round((per100gAdj[k] as number) * yieldFactor * 100) / 100
+          }
+          partialNotes.push(`${ing.name}: dry/raw reference converted to cooked equivalent (yield ${(yieldFactor * 100).toFixed(0)}%) — confirm noodle type and portion if values look high`)
+        }
         // Only supplement missing sugar from a verified equivalent prepared food.
         // Keep the primary reference intact; never use sugar from an unrelated dish.
         if (local && ref && ref.per100g.sugar == null) {
@@ -1304,7 +1330,7 @@ Deno.serve(async (req) => {
         }
         // match quality: regional 0.85, verified USDA 0.7
         const matchQuality = local?.row.estimation_method === 'recipe-estimate' ? 0.65 : ref.kind === 'myfcd' ? 0.95 : 0.8
-        addContribution(ing.name, grams, ref, matchQuality, pConf)
+        addContribution(ing.name, grams, { ...ref, per100g: per100gAdj }, matchQuality, pConf)
       } catch (lookupErr) {
         const msg = lookupErr instanceof Error ? lookupErr.message : String(lookupErr)
         if (msg.startsWith('USDA_LOOKUP_ERROR:')) {
@@ -1345,12 +1371,12 @@ Deno.serve(async (req) => {
 
     // Confirmed-zero foods: whole fruits, plain vegetables, plain unsweetened
     // milk. Their sugars are entirely naturally occurring.
-    const NATURAL_ONLY = /(apple|banana|pisang|orange|epal|fruit|papaya|watermelon|melon|mango|durian|pear|grape|guava|pineapple|vegetable|cucumber|salad|plain milk|milk(?!.*condensed)(?!.*sweetened))/i
+    const NATURAL_ONLY = /\b(apple|banana|pisang|orange|epal|fruit|papaya|watermelon|melon|mango|durian|pear|grape|guava|pineapple|vegetable|cucumber|salad|plain milk|milk\b(?!.*condensed)(?!.*sweetened))/i
 
     // Added-sugar ingredient detector for recipe-based derivation.
-    const ADDED_SUGAR = /(sugar|gula|syrup|honey|kaya|jam|cordial|sweetened condensed)/i
+    const ADDED_SUGAR = /\b(sugar|gula|syrup|honey|kaya|jam|cordial|sweetened condensed)\b/i
     // Fruit juice: WHO counts its sugars as free.
-    const JUICE = /(juice|jus)/i
+    const JUICE = /\b(juice|jus)\b/i
     // Sweetened milk drink: added sugar portion estimated at ~50% of its sugar
     // (the rest is lactose) — conservative, clearly labelled as an estimate.
     const SWEETENED_MILK = /(sweetened condensed milk|tek tarik|teh tarik|bubble tea|boba|milo|iced milo|coffee milk|kopi)/i
@@ -1400,6 +1426,85 @@ Deno.serve(async (req) => {
     const sugarAtLeast = sugarPartial
 
     const sugarFinal = sugarPartialKnown ? Math.round(sugarTotal * 10) / 10 : null
+
+    // ---- Step 3d: broth double-count prevention (recomputes totals) ----
+    // When the staple component is itself a soup/noodle dish (its reference
+    // includes the cooking liquid), an explicitly listed broth ingredient
+    // largely re-counts the same liquid. Strip the broth's sodium/macro
+    // contribution to a flavour note, keeping only what exceeds the staple's
+    // per-serving liquid contribution. Never applied to non-soup meals.
+    const isSoupMeal = /\b(soup|broth|noodle|laksa|mee|ramen|pho|udon)\b/i.test(vision.food_name) || items.some(x => /\bbroth\b/i.test(x.name))
+    const brothItems = items.filter(x => /\b(broth|stock|soup base)\b/i.test(x.name))
+    if (isSoupMeal && brothItems.length > 0) {
+      for (const broth of brothItems) {
+        if (broth.per100g) {
+          // Broth kept for identity; its nutrients already ride on the soup
+          // staple reference — reduce to the garnish-level remainder.
+          broth.per100g = {
+            ...broth.per100g,
+            sodium: broth.per100g.sodium != null ? Math.round(broth.per100g.sodium * 0.25 * 10) / 10 : null,
+            kcal: broth.per100g.kcal != null ? Math.round(broth.per100g.kcal * 0.25 * 10) / 10 : null,
+            fat: broth.per100g.fat != null ? Math.round(broth.per100g.fat * 0.25 * 10) / 10 : null,
+          }
+          partialNotes.push(`${broth.name}: broth sodium/energy largely already included in the soup base — reduced to the residual portion to avoid double-counting`)
+        }
+      }
+    }
+
+    // ---- Step 3e: meal-level plausibility engine ----
+    // Universal checks driven by the meal's own total weight and food
+    // category — no arbitrary universal kcal/sodium caps. Suspicious results
+    // are flagged with their detected root cause; the values themselves are
+    // never silently altered.
+    const totalWeight = items.reduce((sum, x) => sum + (x.grams ?? 0), 0)
+    const plausibility: string[] = []
+    if (totalWeight > 0) {
+      const kcalPer100g = totals.kcal / totalWeight * 100
+      const sodiumPer100g = totals.sodium / totalWeight * 100
+      // Energy density: prepared mixed meals run ~60-250 kcal/100g; even the
+      // densest fried/oily dishes stay under ~600. Above 650/100g the
+      // calculation (not the food) is suspect — usually dry refs or oil
+      // double-counting.
+      if (kcalPer100g > 650) {
+        plausibility.push(`Energy density ${Math.round(kcalPer100g)} kcal/100g exceeds any prepared food — likely dry/raw reference matched to cooked weight or double-counted oil`)
+      }
+      // Sodium: ready-to-eat dishes rarely exceed ~1200 mg/100g (soy-heavy
+      // dips top out ~800).
+      if (sodiumPer100g > 1200) {
+        plausibility.push(`Sodium density ${Math.round(sodiumPer100g)} mg/100g exceeds any prepared dish — check for concentrated stock/seasoning references`)
+      }
+      // Carbs can't exceed total weight and sugar can't exceed carbs
+      if (totals.carbs > totalWeight * 1.1) {
+        plausibility.push('Total carbohydrates exceed the total meal weight — weights or references are inconsistent')
+      }
+    } else if (items.length > 0) {
+      plausibility.push('No ingredient weights could be estimated — portion confirmation required')
+    }
+    if (plausibility.length > 0) {
+      partialNotes.push(...plausibility.slice(0, 3))
+      // Root-cause auto-correction: dry/raw refs already yield-adjusted above;
+      // anything still implausible keeps its uncertainty and requests user
+      // confirmation rather than being silently altered.
+      forcedClarification = plausibility.length > 0
+    }
+
+    // Recompute totals from the (possibly adjusted) items so plausibility
+    // checks and displayed values reflect broth/yield corrections.
+    const recomputedTotals: Record<string, number> = {}
+    const recomputedCovered = new Set<string>()
+    for (const k of Object.keys(totals) as (keyof IngredientNutrients)[]) {
+      recomputedTotals[k] = 0
+      for (const x of items) {
+        if (x.per100g && x.grams !== null && x.per100g[k] != null) {
+          recomputedTotals[k] += (x.per100g[k] as number) * x.grams / 100
+          recomputedCovered.add(k)
+        }
+      }
+    }
+    for (const k of Object.keys(recomputedTotals)) {
+      totals[k as keyof IngredientNutrients] = recomputedTotals[k]
+      if (recomputedCovered.has(k as keyof IngredientNutrients) && !covered.includes(k as keyof IngredientNutrients)) covered.push(k as keyof IngredientNutrients)
+    }
 
     // ---- Step 4: deterministic validation engine ----
     // Checks plausibility of the computed result; inconsistencies are recorded
@@ -1512,6 +1617,15 @@ Deno.serve(async (req) => {
         affects: typeof q.affects === 'string' && q.affects.trim() ? q.affects : 'reference',
       }))
 
+    if (forcedClarification && questionDetails.length < 4) {
+      questionDetails.push({
+        question: 'These values look unusually high — how much of this meal did you actually eat, and was oil or concentrated seasoning added?',
+        ingredient: null,
+        reason: 'Implausible energy or sodium density detected in the calculation',
+        options: ['All pictured food, normal oil', 'About half of each component', 'Not sure'],
+        affects: 'portion',
+      })
+    }
     if (!body.skipVision && !body.answers && foodCategory !== 'packaged_snack') {
       const q = { question: 'How much of the photographed meal did you actually eat?', ingredient: null, reason: 'A photo cannot establish consumed weight. Include the number of pieces and sauce amount in your answer.', options: ['All pictured food', 'About half of each component', 'Not sure'], affects: 'portion' }
       if (questionDetails.length === 0) {
