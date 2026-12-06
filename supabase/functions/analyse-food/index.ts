@@ -101,6 +101,7 @@ Rules:
 - estimated_grams = EDIBLE prepared weight of that component alone. If not estimable, use null.
 - Cover Malaysian, Singaporean, Chinese, Indian, Mamak, Peranakan, Western foods, fruits, beverages and mixed plates.
 - Identify each visible component SEPARATELY (staple, proteins, vegetables, sauces, drinks) - never collapse a mixed plate into one generic dish.
+- MULTIPLE ITEMS: analyse the ENTIRE photograph. If it contains several plates, bowls, cups, glasses, bottles, packets or separate dishes, list EVERY food and beverage item as its own ingredient — including beverages placed beside or behind the main dish. Do not stop at the largest or most central item.
 - alternative_names: 1-4 well-known aliases of the dish (Malay/Chinese/English variants). Empty array if none.
 - recognition_uncertainty: "low" when the dish and components are clear, "medium" if partly guessed, "high" if unclear or unfamiliar.
 - food_category: "beverage" for cups/bottles/cans (bubble tea, teh tarik, coffee, smoothies, soft drinks), "packaged_snack" when a branded package/label/barcode is clearly visible (Maggi, Mamee, Milo, KitKat, Super Ring...), "meal" otherwise.
@@ -1027,7 +1028,7 @@ Deno.serve(async (req) => {
       }
       if (!hit) {
         console.log('[OFF] barcode not found:', code)
-        return json({ found: false, error: 'Product not found in the Open Food Facts database. Try photographing the nutrition label, or search the product name.' })
+        return json({ found: false, error: 'Product not found in the Open Food Facts database. Try product name search or manual entry.' })
       }
       const n = offNutrients(hit.product)
       // Nutrient completeness: how many of the core 8 nutrients the product
@@ -1046,6 +1047,24 @@ Deno.serve(async (req) => {
         if (sameIdentity && retryCount > declared) {
           hit = retry
           partialNotes.push('Nutrition retrieved from a better-documented variant of the same product')
+        } else if (retry && retryCount <= declared) {
+          partialNotes.push('Product nutrition is incomplete on Open Food Facts — values shown are whatever the manufacturer declared')
+        }
+      }
+      // Closest-likely fallback for common Malaysian brands: when the exact
+      // barcode product still lacks nutrition, offer the closest OFF match of
+      // the same brand with a confidence note.
+      const MALAYSIAN_BRANDS = /(maggi|mamee|lay'?s| Twisties|chek hup|ah huat|koka|ikan|sin kung|yit foon|nippon|julie'?s|bingka|hup seng|khong guan|sing kung|ayam brand|axiom|nugget|silverbird|lobo|prima|sungei|tean|glass|fruit tree|f&n|f n|yeo'?s|marigold|pepsico|coca cola)/i
+      const nFinalPre = offNutrients(hit.product)
+      const declaredPre = [nFinalPre.kcal, nFinalPre.carbs, nFinalPre.sugar, nFinalPre.protein, nFinalPre.fat, nFinalPre.satfat, nFinalPre.fibre, nFinalPre.sodium].filter(v => v !== null).length
+      if (declaredPre < 3) {
+        const brandToken = (hit.product.brands ?? hit.name ?? '').split(/[—–-]/)[0].trim()
+        const brandRetry = await offSearch(brandToken)
+        const nRetry = brandRetry ? offNutrients(brandRetry.product) : null
+        const retryDeclared = nRetry ? [nRetry.kcal, nRetry.carbs, nRetry.sugar, nRetry.protein, nRetry.fat, nRetry.satfat, nRetry.fibre, nRetry.sodium].filter(v => v !== null).length : 0
+        if (brandRetry && retryDeclared > declaredPre) {
+          hit = brandRetry
+          partialNotes.push(`Closest likely match from the same brand/product search — confirm the variant (flavour, pack size) matches yours; nutrition may differ from your exact product`)
         }
       }
       const nFinal = offNutrients(hit.product)
