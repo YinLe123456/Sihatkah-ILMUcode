@@ -1036,20 +1036,50 @@ Deno.serve(async (req) => {
       const coreNutrients = [n.kcal, n.carbs, n.sugar, n.protein, n.fat, n.satfat, n.fibre, n.sodium]
       const declared = coreNutrients.filter(v => v !== null).length
       const quantity = hit.product.quantity ?? hit.product.serving_size ?? null
+      if (declared < 4) {
+        const identityToken = (hit.product.brands ?? '').split(',')[0].trim().toLowerCase()
+        const retry = await offSearch(`${hit.product.product_name ?? ''} ${identityToken}`.trim())
+        const retryCount = retry
+          ? [offNutrients(retry.product).per100.kcal, offNutrients(retry.product).per100.carbs, offNutrients(retry.product).per100.sugar, offNutrients(retry.product).per100.protein, offNutrients(retry.product).per100.fat, offNutrients(retry.product).per100.satfat, offNutrients(retry.product).per100.fibre, offNutrients(retry.product).per100.sodium].filter(v => v !== null).length
+          : 0
+        const sameIdentity = retry && (retry.product.brands ?? '').toLowerCase().includes(identityToken)
+        if (sameIdentity && retryCount > declared) {
+          hit = retry
+          partialNotes.push('Nutrition retrieved from a better-documented variant of the same product')
+        }
+      }
+      const nFinal = offNutrients(hit.product)
+      const declaredFinal = [nFinal.per100.kcal, nFinal.per100.carbs, nFinal.per100.sugar, nFinal.per100.protein, nFinal.per100.fat, nFinal.per100.satfat, nFinal.per100.fibre, nFinal.per100.sodium].filter(v => v !== null).length
+      const fullName = (hit.product.product_name ?? hit.name ?? '').toLowerCase()
+      const clarificationQuestions: string[] = []
+      if (/instant noodle|maggi|ramen|mi segera|curry|tom yam|asam laksa/.test(fullName)) {
+        clarificationQuestions.push(
+          'How many packets did you consume?',
+          'Did you use the entire seasoning packet?',
+          'How much of the soup did you consume?',
+          'Were eggs, vegetables or other ingredients added?',
+        )
+      } else if (/chocolate|candy|bar/.test(fullName)) {
+        clarificationQuestions.push(
+          'How many pieces or grams did you consume?',
+          'Did you consume the entire bar?',
+        )
+      } else if (/beverage|drink|juice|tea|coffee|bottle|can/.test(fullName)) {
+        clarificationQuestions.push(
+          'How many millilitres did you consume?',
+          'Was it the whole bottle or can?',
+        )
+      }
       return json({
         found: true,
         name: hit.name,
         brand: hit.product.brands ?? null,
-        /** Full product identity for variant distinction (flavour, size). */
         productName: hit.product.product_name ?? null,
-        /** Declared package quantity/size, e.g. '79 g' or '5 x 79 g'. */
         packageQuantity: quantity,
-        /** Ingredient list from the label, when present. */
         ingredientsText: (hit.product.ingredients_text ?? null),
-        /** Number of nutrients actually declared on the label (0-8). */
-        nutrientsDeclared: declared,
-        /** True when fewer than half the core nutrients are declared. */
-        incompleteNutrition: declared < 4,
+        nutrientsDeclared: declaredFinal,
+        incompleteNutrition: declaredFinal < 4,
+        clarificationQuestions,
         servingBasis: n.basis,
         servingG: n.servingG,
         per100: n.per100,
