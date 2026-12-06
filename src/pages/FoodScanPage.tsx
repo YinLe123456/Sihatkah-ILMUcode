@@ -1190,61 +1190,64 @@ export default function FoodScanPage() {
                     {analysis.brand ? ` · ${analysis.brand}` : ''}
                   </p>
                 )}
-                {analysis.confidence && (
-                  <details className="mt-2 rounded-xl bg-ocean-50 p-3">
-                    <summary className="cursor-pointer text-xs font-bold text-ocean-600">
-                      {analysis.confidence.level === 'high'
-                        ? 'Data quality: Moderate-to-High'
-                        : analysis.confidence.level === 'medium'
-                          ? 'Data quality: Moderate'
-                          : 'Data quality: Low'}
-                      {' — How was this calculated?'}
-                    </summary>
-                    <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-ink-soft">
-                      <li>Food recognition: {analysis.recognitionUncertainty === 'low' ? 'clear' : analysis.recognitionUncertainty === 'medium' ? 'partly uncertain' : 'uncertain'}</li>
-                      <li>Preparation method: {analysis.preparationCertainty === 'known' ? analysis.cookingMethod : 'unknown — ask via clarifications or edit ingredients'}</li>
-                      <li>Portion sizes: {analysis.portionCertainty === 'estimated' ? 'estimated from the photo (editable above) — photo weights are always estimates' : 'unknown — enter weights above'}</li>
-                      <li>Matched ingredients: {analysis.matchedIngredients} of {analysis.totalIngredients}</li>
-                      {analysis.sources.length > 0 && <li>Nutrition sources: {analysis.sources.join('; ')}</li>}
-                      {analysis.unmatchedIngredients && analysis.unmatchedIngredients.length > 0 && (
-                        <li>No reference found: {analysis.unmatchedIngredients.join(', ')}</li>
-                      )}
-                      {analysis.partialNotes && analysis.partialNotes.length > 0 && (
-                        <li>{analysis.partialNotes.join('; ')}</li>
-                      )}
-                      {analysis.uncertaintyReasons && analysis.uncertaintyReasons.length > 0 && (
-                        <li>Reasons for uncertainty: {analysis.uncertaintyReasons.join('; ')}</li>
-                      )}
-                      <li>Method: reference values × estimated weights, with preparation adjustments</li>
-                      {analysis.nutrientUncertainty && analysis.nutrientUncertainty.length > 0 && (
-                        <li>
-                          Uncertainty by nutrient:
-                          <ul className="mt-1 list-[circle] pl-4">
-                            {analysis.nutrientUncertainty.map((u) => (
-                              <li key={u.nutrient}>
-                                {u.nutrient}: {u.value == null ? 'unavailable' : u.value} — {u.uncertainty} uncertainty
-                                {u.reason && ` (${u.reason})`}
-                              </li>
-                            ))}
-                          </ul>
-                        </li>
-                      )}
-                      <li>Per ingredient:
+                {/* Concise sugar label for partial estimates */}
+                {analysis.sugarAtLeast && scaled.sugar != null && (
+                  <p className="mt-1 text-xs font-extrabold text-amber-700">
+                    Total sugar is a partial estimate — at least {scaled.sugar} g
+                  </p>
+                )}
+                {analysis.unmatchedIngredients && analysis.unmatchedIngredients.length > 0 && (
+                  <p className="mt-2 text-xs font-bold text-amber-800">
+                    No reference data for: {analysis.unmatchedIngredients.join(', ')} — excluded
+                    from totals (not counted as zero).
+                  </p>
+                )}
+                {/* Technical details collapsed for users who want the audit trail */}
+                <details className="mt-2 rounded-xl bg-ocean-50 p-3">
+                  <summary className="cursor-pointer text-xs font-bold text-ocean-600">
+                    Nutrition sources &amp; calculation details
+                  </summary>
+                  <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-ink-soft">
+                    <li>Matched ingredients: {analysis.matchedIngredients} of {analysis.totalIngredients} · data quality: {analysis.confidence?.level ?? 'unknown'}</li>
+                    <li>Preparation method: {analysis.preparationCertainty === 'known' ? analysis.cookingMethod : 'unknown'}</li>
+                    <li>Portion sizes: estimated from the photo (editable above)</li>
+                    {analysis.sources.length > 0 && <li>Sources: {analysis.sources.join('; ')}</li>}
+                    {analysis.unmatchedIngredients && analysis.unmatchedIngredients.length > 0 && (
+                      <li>No reference found: {analysis.unmatchedIngredients.join(', ')}</li>
+                    )}
+                    {analysis.partialNotes && analysis.partialNotes.length > 0 && (
+                      <li>{analysis.partialNotes.join('; ')}</li>
+                    )}
+                    {analysis.nutrientUncertainty && analysis.nutrientUncertainty.length > 0 && (
+                      <li>
+                        Uncertainty by nutrient:
                         <ul className="mt-1 list-[circle] pl-4">
-                          {analysis.itemBreakdown?.map((b) => (
-                            <li key={b.name}>
-                              {b.name} — {b.weightUsedG ?? '?'} g · {b.source ?? 'no reference'}
-                              {b.per100g?.kcal != null && ` · ${(b.per100g.kcal).toFixed(0)} kcal/100g`}
-                              {b.per100g?.sodium != null && ` · ${b.per100g.sodium.toFixed(0)} mg sodium/100g`}
-                              {b.sodiumContribution != null && ` · contributes ${b.sodiumContribution} mg sodium`}
-                              {b.kcalContribution != null && ` · ${Math.round(b.kcalContribution)} kcal`}
+                          {analysis.nutrientUncertainty.map((u) => (
+                            <li key={u.nutrient}>
+                              {u.nutrient}: {u.value == null ? 'unavailable' : u.value} — {u.uncertainty}
+                              {u.reason && ` (${u.reason})`}
                             </li>
                           ))}
                         </ul>
                       </li>
-                    </ul>
-                  </details>
-                )}
+                    )}
+                    <li>Per ingredient:
+                      <ul className="mt-1 list-[circle] pl-4">
+                        {analysis.itemBreakdown?.map((b) => (
+                          <li key={b.name}>
+                            {b.name} — {b.weightUsedG ?? '?'} g · {b.source ?? 'no reference'}
+                            {b.per100g?.kcal != null && ` · ${(b.per100g.kcal).toFixed(0)} kcal/100g`}
+                            {b.per100g?.sodium != null && ` · ${b.per100g.sodium.toFixed(0)} mg sodium/100g`}
+                            {b.sodiumContribution != null && ` · contributes ${b.sodiumContribution} mg sodium`}
+                            {b.kcalContribution != null && ` · ${Math.round(b.kcalContribution)} kcal`}
+                          </li>
+                        ))}
+                      </ul>
+                    </li>
+                    <li>Method: reference values × estimated weights, with cooking-yield and preparation adjustments</li>
+                  </ul>
+                  <p className="mt-2 text-xs text-ink-soft">{analysis.disclaimer}</p>
+                </details>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-3">
                 {nutritionIcons.map(({ key, label, unit, icon: Icon }) => {
@@ -1277,41 +1280,6 @@ export default function FoodScanPage() {
                       : `${scaled.satfat} g`}
                   </p>
                 </div>
-              </div>
-              <div className="mt-3 rounded-2xl bg-ocean-50 p-3">
-                <p className="text-xs font-bold text-ink">Reference sources</p>
-                {analysis.itemBreakdown && analysis.itemBreakdown.some((b) => b.source) ? (
-                  <ul className="mt-1 space-y-1 pl-4 text-xs text-ink-soft">
-                    {analysis.itemBreakdown
-                      .filter((b) => b.source)
-                      .map((b) => (
-                        <li key={b.name}>
-                          <span className="font-bold text-ink">{b.name}</span>
-                          {b.weightUsedG !== null && ` · ${Math.round(b.weightUsedG * multiplier)} g`}
-                          {b.kcalContribution !== null && ` · ${Math.round(b.kcalContribution * multiplier)} kcal`}
-                          {` — ${b.source}`}
-                        </li>
-                      ))}
-                  </ul>
-                ) : (
-                  <p className="mt-1 text-xs text-ink-soft">
-                    No suitable reference matches — estimates unavailable for this meal.
-                  </p>
-                )}
-                {analysis.unmatchedIngredients && analysis.unmatchedIngredients.length > 0 && (
-                  <p className="mt-2 text-xs font-bold text-amber-800">
-                    No reference data for: {analysis.unmatchedIngredients.join(', ')} — excluded
-                    from totals (not counted as zero).
-                  </p>
-                )}
-                {analysis.partialNotes && analysis.partialNotes.length > 0 && (
-                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-ink-soft">
-                    {analysis.partialNotes.map((n) => (
-                      <li key={n}>{n}</li>
-                    ))}
-                  </ul>
-                )}
-                <p className="mt-2 text-xs font-bold text-ink-soft">{analysis.disclaimer}</p>
               </div>
             </section>
 
