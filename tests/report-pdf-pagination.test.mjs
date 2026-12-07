@@ -55,8 +55,7 @@ function pdfTable(cur, spec) {
     } else if (rowH <= pageBottom - pdfContentTop() - headerH) {
       // whole row moves to a fresh page
       doc.addPage()
-      cur.y = pdfContentTop()
-      cur.y += headerH
+      cur.y = pdfContentTop() + headerH
       headerRepeatedPages.push(doc.getNumberOfPages())
       if (cur.y + rowH > pageBottom + 0.001) throw new Error(`Row overflows page bottom: y=${cur.y} rowH=${rowH}`)
       cur.y += rowH
@@ -67,8 +66,7 @@ function pdfTable(cur, spec) {
       while (lineIndex < maxLines) {
         if (!firstChunk) {
           doc.addPage()
-          cur.y = pdfContentTop()
-          cur.y += headerH
+          cur.y = pdfContentTop() + headerH
           headerRepeatedPages.push(doc.getNumberOfPages())
         }
         firstChunk = false

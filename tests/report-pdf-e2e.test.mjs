@@ -34,8 +34,8 @@ function pdfTable(cur,rawSpec){
   const rowTextSize=PDF_SMALL_SIZE
   doc.setFontSize(rowTextSize)
   const headerH=18
-  const drawHeader=()=>{doc.setFillColor(...PDF_BRAND.ocean);doc.rect(PDF_MARGIN,cur.y-headerH+4,contentWidth,headerH,'F');doc.setTextColor(255,255,255);doc.setFont('helvetica','bold');doc.setFontSize(rowTextSize);let x=PDF_MARGIN+5;spec.headers.forEach((h,i)=>{doc.text(h,x,cur.y-headerH+4+12.5);x+=spec.colWidths[i]})}
-  const ensureTableStart=()=>{pdfEnsureSpace(cur,headerH+24);cur.y+=headerH;drawHeader();doc.setTextColor(...PDF_BRAND.ink)}
+  const drawHeader=()=>{doc.setFillColor(...PDF_BRAND.ocean);doc.rect(PDF_MARGIN,cur.y,contentWidth,headerH,'F');doc.setTextColor(255,255,255);doc.setFont('helvetica','bold');doc.setFontSize(rowTextSize);let x=PDF_MARGIN+5;spec.headers.forEach((h,i)=>{doc.text(h,x,cur.y+12.5);x+=spec.colWidths[i]});cur.y+=headerH}
+  const ensureTableStart=()=>{pdfEnsureSpace(cur,headerH+24);drawHeader();doc.setTextColor(...PDF_BRAND.ink)}
   ensureTableStart()
   doc.setFont('helvetica','normal');doc.setFontSize(rowTextSize)
   spec.rows.forEach((row,rowIndex)=>{
@@ -45,10 +45,10 @@ function pdfTable(cur,rawSpec){
     const pageBottom=pdfContentBottom(doc)
     const firstPageCapacity=pageBottom-cur.y
     if(rowH<=firstPageCapacity){drawRowBody(cellLines,rowH,rowIndex)}
-    else if(rowH<=pageBottom-pdfContentTop()-headerH){doc.addPage();cur.y=pdfContentTop();cur.y+=headerH;drawHeader();doc.setTextColor(...PDF_BRAND.ink);drawRowBody(cellLines,rowH,rowIndex)}
+    else if(rowH<=pageBottom-pdfContentTop()-headerH){doc.addPage();cur.y=pdfContentTop();drawHeader();doc.setTextColor(...PDF_BRAND.ink);drawRowBody(cellLines,rowH,rowIndex)}
     else{let lineIndex=0;let firstChunk=true
       while(lineIndex<maxLines){
-        if(!firstChunk){doc.addPage();cur.y=pdfContentTop();cur.y+=headerH;drawHeader();doc.setTextColor(...PDF_BRAND.ink)}
+        if(!firstChunk){doc.addPage();cur.y=pdfContentTop();drawHeader();doc.setTextColor(...PDF_BRAND.ink)}
         firstChunk=false
         const capacity=Math.max(1,Math.floor((pdfContentBottom(doc)-cur.y-PDF_ROW_PAD*2)/(rowTextSize+3.5)))
         const chunkEnd=Math.min(maxLines,lineIndex+capacity)

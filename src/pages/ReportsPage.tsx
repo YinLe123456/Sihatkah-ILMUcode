@@ -254,22 +254,23 @@ function pdfTable(cur: PdfCursor, rawSpec: TableSpec) {
     rows: rawSpec.rows,
   }
   const headerH = 18
+  // The header band occupies [cur.y, cur.y + headerH]; headers drawn inside
+  // it, and the cursor ends just below the band, ready for the first row.
   const drawHeader = () => {
     doc.setFillColor(...PDF_BRAND.ocean)
-    doc.rect(PDF_MARGIN, cur.y - headerH + 4, contentWidth, headerH, 'F')
+    doc.rect(PDF_MARGIN, cur.y, contentWidth, headerH, 'F')
     doc.setTextColor(255, 255, 255)
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(rowTextSize)
     let x = PDF_MARGIN + 5
     spec.headers.forEach((h, i) => {
-      doc.text(h, x, cur.y - headerH + 4 + 12.5)
+      doc.text(h, x, cur.y + 12.5)
       x += spec.colWidths[i]
     })
-    cur.y += 0 // header drawn above baseline area
+    cur.y += headerH
   }
   const ensureTableStart = () => {
     pdfEnsureSpace(cur, headerH + 24)
-    cur.y += headerH
     drawHeader()
     doc.setTextColor(...PDF_BRAND.ink)
   }
@@ -293,7 +294,6 @@ function pdfTable(cur: PdfCursor, rawSpec: TableSpec) {
       doc.addPage()
       drawPageChrome(doc)
       cur.y = pdfContentTop()
-      cur.y += headerH
       drawHeader()
       doc.setTextColor(...PDF_BRAND.ink)
       drawRowBody(cellLines, rowH, rowIndex)
@@ -307,7 +307,6 @@ function pdfTable(cur: PdfCursor, rawSpec: TableSpec) {
           doc.addPage()
           drawPageChrome(doc)
           cur.y = pdfContentTop()
-          cur.y += headerH
           drawHeader()
           doc.setTextColor(...PDF_BRAND.ink)
         }
@@ -318,7 +317,7 @@ function pdfTable(cur: PdfCursor, rawSpec: TableSpec) {
         doc.setTextColor(...PDF_BRAND.ink)
         cellLines.forEach((lines, i) => {
           lines.slice(lineIndex, chunkEnd).forEach((line, li) => {
-            doc.text(line, x, cur.y + li * (rowTextSize + 3.5))
+            doc.text(line, x, cur.y + PDF_ROW_PAD + li * (rowTextSize + 3.5))
           })
           x += spec.colWidths[i]
         })
@@ -347,7 +346,7 @@ function pdfTable(cur: PdfCursor, rawSpec: TableSpec) {
     doc.setTextColor(...PDF_BRAND.ink)
     cellLines.forEach((lines, i) => {
       lines.forEach((line, li) => {
-        doc.text(line, x, cur.y + li * (rowTextSize + 3.5))
+        doc.text(line, x, cur.y + PDF_ROW_PAD + li * (rowTextSize + 3.5))
       })
       x += spec.colWidths[i]
     })
