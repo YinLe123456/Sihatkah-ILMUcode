@@ -10,14 +10,14 @@
 
 Developer: **Group 888 (Tan Yin Le)** · Competition: **ILMUcode: Jom Bina 2026**
 
-🌐 **[Live Application](https://sihatkah.vercel.app)** · 🌐 **[GitHub Pages](https://yinle123456.github.io/Sihatkah-ILMUcode/)** · 📦 **[Repository](https://github.com/YinLe123456/Sihatkah-ILMUcode)** · 🎬 **[Demo Video](#)** *(placeholder — add link)* · 👤 **[Real User Proof](#8-real-user-validation)** *(placeholder — add link)*
+🌐 **[Live Application](https://sihatkah.vercel.app/)** · 🌐 **[GitHub Pages](https://yinle123456.github.io/Sihatkah-ILMUcode/)** · 📦 **[Repository](https://github.com/YinLe123456/Sihatkah-ILMUcode)** · 🎬 **[Demo Video](https://www.youtube.com/watch?v=iN8GzfkpumQ)**  · 👤 **[Real User Proof](https://drive.google.com/drive/folders/1jwTF0bF6ICgRmspbyyIS4wTriCg72ptO?usp=sharing)** 
 
 | Submission material | Link / details |
 |---|---|
-| Live application | [Open Sihatkah](https://sihatkah.vercel.app) |
-| Demo video (maximum 2 minutes) | *(add link)* |
-| Real user proof | *(add consented user video link)* |
-| Demo account (optional) | **Explore Demo Account** — one click on the login page, or credentials shared privately with judges. |
+| Live application | https://sihatkah.vercel.app/ |
+| Demo video (maximum 2 minutes) | https://www.youtube.com/watch?v=iN8GzfkpumQ |
+| Real user proof | https://drive.google.com/drive/folders/1jwTF0bF6ICgRmspbyyIS4wTriCg72ptO?usp=sharing |
+| Demo account (optional) | Email: sihatkah.demo@example.com  Password: abc@1234 |
 
 **Target user:** Malaysian adults managing diabetes, hypertension or high cholesterol who want a simpler way to understand everyday food choices and record health measurements.
 
@@ -27,7 +27,7 @@ Developer: **Group 888 (Tan Yin Le)** · Competition: **ILMUcode: Jom Bina 2026*
 
 ## Try Sihatkah — Judges' Demo Access
 
-**Live application:** [sihatkah.vercel.app](https://sihatkah.vercel.app) · [GitHub Pages mirror](https://yinle123456.github.io/Sihatkah-ILMUcode/)
+**Live application:** [sihatkah.vercel.app](https://sihatkah.vercel.app/) · [GitHub Pages mirror](https://yinle123456.github.io/Sihatkah-ILMUcode/)
 
 **How to access:** open the login page and tap the **Explore Demo Account** button — no registration, no onboarding and no email verification needed. The button performs a secure, single-use ticket exchange against the production Supabase backend; the demo password is never present in the frontend or this repository. Judges who prefer classic credentials can use the private email/password provided with the submission materials.
 
