@@ -239,11 +239,20 @@ function pdfSectionHeading(cur: PdfCursor, title: string) {
  * Rows wrap inside their cells; a row that cannot fit on the remaining page
  * starts on a new page. Returns nothing; advances the cursor.
  */
-function pdfTable(cur: PdfCursor, spec: TableSpec) {
+function pdfTable(cur: PdfCursor, rawSpec: TableSpec) {
   const { doc } = cur
   const contentWidth = doc.internal.pageSize.getWidth() - PDF_MARGIN * 2
   const rowTextSize = PDF_SMALL_SIZE
   doc.setFontSize(rowTextSize)
+  // Scale declared column widths so the table spans exactly the content
+  // area — a spec totalling more than the available width would push the
+  // right-hand columns past the page margin (crumbled/overlapping text).
+  const declared = rawSpec.colWidths.reduce((a, b) => a + b, 0)
+  const spec: TableSpec = {
+    headers: rawSpec.headers,
+    colWidths: rawSpec.colWidths.map((w) => (w / declared) * contentWidth),
+    rows: rawSpec.rows,
+  }
   const headerH = 18
   const drawHeader = () => {
     doc.setFillColor(...PDF_BRAND.ocean)

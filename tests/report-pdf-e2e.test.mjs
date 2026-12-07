@@ -25,9 +25,12 @@ function pdfSectionHeading(cur,title){
   cur.doc.line(PDF_MARGIN,cur.y+16,PDF_MARGIN+64,cur.y+16)
   cur.y+=24
 }
-function pdfTable(cur,spec){
+function pdfTable(cur,rawSpec){
   const {doc}=cur
   const contentWidth=doc.internal.pageSize.getWidth()-PDF_MARGIN*2
+  // production behaviour: declared widths are scaled to fit the content area
+  const declared=rawSpec.colWidths.reduce((a,b)=>a+b,0)
+  const spec={headers:rawSpec.headers,colWidths:rawSpec.colWidths.map(w=>(w/declared)*contentWidth),rows:rawSpec.rows}
   const rowTextSize=PDF_SMALL_SIZE
   doc.setFontSize(rowTextSize)
   const headerH=18
