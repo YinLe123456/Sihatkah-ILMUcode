@@ -14,6 +14,7 @@ import NutritionPreferencesPage from './pages/NutritionPreferencesPage'
 import NotificationsPage from './pages/NotificationsPage'
 import ReportsPage from './pages/ReportsPage'
 import LoginPage from './pages/LoginPage'
+import { TermsPage, PrivacyPage } from './pages/LegalPages'
 import MedicationPage from './pages/MedicationPage'
 import OnboardingPage from './pages/OnboardingPage'
 import PlaceholderPage from './pages/PlaceholderPage'
@@ -286,8 +287,8 @@ function AppFrame() {
         <Route path="/record" element={<PlaceholderPage title="Record (coming soon)" />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
-        <Route path="/terms" element={<PlaceholderPage title="Terms of Service" />} />
-        <Route path="/privacy" element={<PlaceholderPage title="Privacy Policy" />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="*" element={<PlaceholderPage title="Page not found" />} />
       </Routes>
       {showNav && <GlobalRecordLayer activePath={location.pathname} />}
