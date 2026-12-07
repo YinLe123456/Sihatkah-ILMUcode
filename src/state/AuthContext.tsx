@@ -9,6 +9,8 @@ interface AuthState {
   /** True until the stored session has been resolved once (bootstrap). */
   initializing: boolean
   signIn: (email: string, password: string) => Promise<{ error?: string; session?: Session | null }>
+  /** Installs a session produced server-side (judge demo one-click access). */
+  signInWithSession: (session: Session) => Promise<{ error?: string }>
   signUp: (
     email: string,
     password: string,
@@ -84,6 +86,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (error) return { error: error.message }
         if (data.session) await ensureProfile(data.session)
         return { session: data.session }
+      },
+      signInWithSession: async (session) => {
+        // setSession persists the tokens locally; onAuthStateChange above
+        // reacts with SIGNED_IN and guarantees the profile row exists.
+        const { error } = await supabase.auth.setSession({
+          access_token: session.access_token,
+          refresh_token: session.refresh_token,
+        })
+        if (error) return { error: error.message }
+        await ensureProfile(session)
+        return {}
       },
       signUp: async (email, password, fullName) => {
         const { data, error } = await supabase.auth.signUp({

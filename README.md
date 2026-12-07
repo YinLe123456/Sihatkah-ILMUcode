@@ -17,11 +17,34 @@ Developer: **Group 888 (Tan Yin Le)** · Competition: **ILMUcode: Jom Bina 2026*
 | Live application | [Open Sihatkah](https://sihatkah.vercel.app) |
 | Demo video (maximum 2 minutes) | *(add link)* |
 | Real user proof | *(add consented user video link)* |
-| Demo account (optional) | Share credentials privately with judges; alternatively register a new account. |
+| Demo account (optional) | **Explore Demo Account** — one click on the login page, or credentials shared privately with judges. |
 
 **Target user:** Malaysian adults managing diabetes, hypertension or high cholesterol who want a simpler way to understand everyday food choices and record health measurements.
 
 > **Try it:** open the live application, register, complete your health profile, then tap **Record → Scan Meal**. Review the analysis, confirm your portion, save the meal and open your diary.
+
+---
+
+## Try Sihatkah — Judges' Demo Access
+
+**Live application:** [sihatkah.vercel.app](https://sihatkah.vercel.app) · [GitHub Pages mirror](https://yinle123456.github.io/Sihatkah-ILMUcode/)
+
+**How to access:** open the login page and tap the **Explore Demo Account** button — no registration, no onboarding and no email verification needed. The button performs a secure, single-use ticket exchange against the production Supabase backend; the demo password is never present in the frontend or this repository. Judges who prefer classic credentials can use the private email/password provided with the submission materials.
+
+**What's inside — a fictional five-day dataset (3–7 December 2026)** for a 48-year-old male profile managing type 2 diabetes, hypertension and high cholesterol, generated with Sihatkah's own nutrition reference system:
+
+| Dataset | Contents |
+|---|---|
+| Food Diary | 18 Malaysian meals and beverages with portion sizes and per-nutrient estimates (calories, carbs, sugar, free sugar where supported, protein, fat, saturated fat, fibre, sodium) — some days within the personalised references, others approaching or exceeding sodium/saturated-fat limits |
+| Blood glucose | 9 readings with fasting (before breakfast) and 2-hours-after-lunch contexts |
+| Blood pressure | 9 morning/evening readings showing a downward trend across the period |
+| Cholesterol | One fasting lipid panel (4 December) with lab reference ranges |
+| Medication | Two clearly labelled demo schedules with completed, missed and upcoming doses |
+| Daily routine | 5 recurring activities with completed, missed and today-incomplete states |
+
+**Recommended features to explore:** the personalised dashboard, Food Diary and Health Diary, blood glucose and blood pressure trend charts, cholesterol history, medication reminders (mark one as done — it persists), daily routines, AI-generated health summaries, and the multi-page PDF health report (Profile → Health Reports). Judges can also scan their own food photos or barcodes, adjust portions, record measurements manually, and save new records — the account is fully interactive, not read-only.
+
+All records in the demo account are **fictional demonstration data** shown with an in-app "Demonstration Account" notice. They are separate from, and must not be confused with, the genuine [Real User Validation](#8-real-user-validation).
 
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)

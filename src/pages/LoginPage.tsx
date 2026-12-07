@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { ArrowLeft, Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, Eye, EyeOff, Lock, Mail, ShieldCheck, FlaskConical } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import Button from '../components/Button'
 import Dialog from '../components/Dialog'
@@ -78,6 +78,46 @@ export default function LoginPage() {
   const [errors, setErrors] = useState<FormErrors>({})
   const [submitting, setSubmitting] = useState(false)
   const [signedIn, setSignedIn] = useState(false)
+  const [demoLoading, setDemoLoading] = useState(false)
+  const [demoError, setDemoError] = useState<string | null>(null)
+
+  // One-click judge access: request a single-use ticket from the public RPC,
+  // exchange it (server-side) for the demo session, and install it locally.
+  // The demo password never reaches the frontend.
+  function handleDemoAccess() {
+    if (demoLoading) return
+    setDemoLoading(true)
+    setDemoError(null)
+    ;(async () => {
+      try {
+        const { data: ticket, error: ticketError } = await supabase.rpc('demo_judge_access')
+        if (ticketError || !ticket) throw new Error(ticketError?.message ?? 'Demo access unavailable')
+        const key = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string) ?? ''
+        const url = (import.meta.env.VITE_SUPABASE_URL as string) ?? ''
+        const res = await fetch(`${url}/functions/v1/demo-exchange`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticket }),
+        })
+        const payload = (await res.json()) as {
+          session?: { access_token: string; refresh_token: string; user: { id: string; email: string } }
+          error?: string
+        }
+        if (!res.ok || !payload.session) throw new Error(payload.error ?? 'Demo sign-in failed')
+        const { data: sessionData } = await supabase.auth.setSession({
+          access_token: payload.session.access_token,
+          refresh_token: payload.session.refresh_token,
+        })
+        if (!sessionData?.session) throw new Error('Could not establish the demo session')
+        setSignedIn(true)
+        navigate('/dashboard')
+      } catch (e) {
+        setDemoError(e instanceof Error ? e.message : 'Demo sign-in failed. Please try again.')
+      } finally {
+        setDemoLoading(false)
+      }
+    })()
+  }
 
   function validate(): FormErrors {
     const next: FormErrors = {}
@@ -213,6 +253,25 @@ export default function LoginPage() {
             {submitting ? 'Signing you in…' : 'Sign In'}
           </Button>
         </form>
+
+        {/* Judge demo access — one click, password stays server-side */}
+        <div className="rounded-2xl border-2 border-dashed border-ocean-300 bg-ocean-50/60 p-4">
+          <p className="text-center text-sm font-bold text-ink">Exploring Sihatkah for the hackathon?</p>
+          <p className="mt-1 text-center text-xs leading-snug text-ink-soft">
+            Open a dedicated demonstration account with five days of fictional
+            sample records (3–7 December) — no sign-up needed.
+          </p>
+          <button
+            type="button"
+            onClick={handleDemoAccess}
+            disabled={demoLoading}
+            className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-ocean-600 bg-white text-sm font-bold text-ocean-600 transition-colors hover:bg-ocean-50 disabled:opacity-50"
+          >
+            <FlaskConical size={18} strokeWidth={2.2} aria-hidden="true" />
+            {demoLoading ? 'Preparing demo account…' : 'Explore Demo Account'}
+          </button>
+          {demoError && <p className="mt-2 text-center text-xs font-bold text-red-600">{demoError}</p>}
+        </div>
 
         <p className="text-center text-base text-ink-soft">
           Don&apos;t have an account?{' '}
