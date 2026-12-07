@@ -843,10 +843,26 @@ const OFF_SEARCH_URL = 'https://world.openfoodfacts.org/cgi/search.pl'
 const OFF_BARCODE_URL = 'https://world.openfoodfacts.org/api/v2/product'
 
 const OFF_FIELDS = 'code,product_name,product_name_en,product_name_ms,brands,serving_quantity,serving_quantity_unit,serving_size,quantity,product_quantity,product_quantity_unit,ingredients_text,nutriments,nutrition_data_per'
-async function offFetch(url: string) {
-  const res = await fetch(url, {headers:{'User-Agent':'Sihatkah/1.0 (nutrition application)'},signal:AbortSignal.timeout(10000)})
-  if (!res.ok) throw new Error('Product database HTTP '+res.status)
-  return await res.json()
+// Open Food Facts rate-limits/blocks requests whose User-Agent is not a real
+// client string: a bare "Sihatkah/1.0" UA receives HTTP 503 with an HTML
+// "page accessible to users with an account" wall. A browser-style UA works
+// reliably (verified live). Retry with backoff covers transient 503/429s.
+const OFF_UA = 'Mozilla/5.0 (compatible; SihatkahApp/1.0; +https://github.com/YinLe123456/Sihatkah-ILMUcode)'
+async function offFetch(url: string, attempt = 0): Promise<unknown> {
+  const res = await fetch(url, { headers: { 'User-Agent': OFF_UA }, signal: AbortSignal.timeout(12000) })
+  if (res.status === 503 || res.status === 429) {
+    if (attempt < 2) {
+      await new Promise((r) => setTimeout(r, 800 * (attempt + 1)))
+      return offFetch(url, attempt + 1)
+    }
+    throw new Error('Product database temporarily throttled (HTTP ' + res.status + ')')
+  }
+  if (!res.ok) throw new Error('Product database HTTP ' + res.status)
+  const text = await res.text()
+  // A login-wall HTML page can still arrive with HTTP 200 — detect and fail
+  // distinctly so callers fall through to the next retrieval source.
+  if (text.trimStart().startsWith('<')) throw new Error('Product database returned an HTML wall')
+  return JSON.parse(text)
 }
 async function offBarcodeLookup(barcode: string): Promise<OffProduct|null> {
   const data = await offFetch(`${OFF_BARCODE_URL}/${encodeURIComponent(barcode)}.json?fields=${OFF_FIELDS}`)
@@ -859,6 +875,88 @@ async function offSearch(query:string):Promise<OffProduct[]> {
   const data=await offFetch(url.toString())
   return (Array.isArray(data.products)?data.products:[]).filter((p:OffProduct)=>p.code && productName(p)!=='Packaged product')
 }
+/**
+ * ILMU-powered query understanding for packaged-product search. Given the
+ * user's raw query, returns a small set of alternative OFF search queries
+ * covering spelling corrections, brand aliases, flavour/variant names and
+ * Malay/English variants. Deterministic single-request, JSON-only; on any
+ * failure returns [] and the plain query is used as-is.
+ */
+interface ProductQueryVariants { corrected: string; alternatives: string[]; kind: 'brand'|'product'|'flavour'|'unknown' }
+async function productQueryVariants(query: string): Promise<ProductQueryVariants> {
+  const key = Deno.env.get('ILMU_API_KEY') || Deno.env.get('ILMU_API_KEY2')
+  if (!key) return { corrected: query, alternatives: [], kind: 'unknown' }
+  try {
+    const res = await fetch(ILMU_API_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(12000),
+      body: JSON.stringify({
+        model: ILMU_VISION_MODEL,
+        temperature: 0,
+        max_tokens: 400,
+        messages: [{
+          role: 'system',
+          content:
+            'You help search Open Food Facts for packaged food products, especially products sold in Malaysia. ' +
+            'Given a user product query (possibly misspelled, partial, Malay or English), return ONLY JSON: ' +
+            '{"corrected":"<spelling-corrected canonical search string, same language as input>","alternatives":["<1-3 additional distinct search strings>"],"kind":"brand|product|flavour|unknown"}. ' +
+            'alternatives should cover: Malay ↔ English names of the product (e.g. "kari" ↔ "curry"), common brand aliases, and likely flavour/variant words the user may have meant. ' +
+            'Do NOT invent product names that do not exist; only transform the given words. Keep each string under 60 characters.',
+        }, { role: 'user', content: `User query: "${query}"` }],
+      }),
+    })
+    if (!res.ok) throw new Error('ILMU HTTP ' + res.status)
+    const data = await res.json()
+    const parsed = JSON.parse(String(data.choices?.[0]?.message?.content ?? '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim())
+    const corrected = typeof parsed.corrected === 'string' && parsed.corrected.trim() ? parsed.corrected.trim().slice(0, 60) : query
+    const alternatives = Array.isArray(parsed.alternatives)
+      ? parsed.alternatives.filter((a: unknown): a is string => typeof a === 'string' && a.trim().length > 1).map((a: string) => a.trim().slice(0, 60)).slice(0, 3)
+      : []
+    const kind = ['brand', 'product', 'flavour', 'unknown'].includes(parsed.kind) ? parsed.kind : 'unknown'
+    return { corrected, alternatives, kind }
+  } catch (err) {
+    console.warn('[PRODUCT-Q]', String(err))
+    return { corrected: query, alternatives: [], kind: 'unknown' }
+  }
+}
+
+/**
+ * Rank OFF search hits for a user query: products with declared nutrition
+ * first; within each group, Malaysian-market products, then closer name
+ * matches. Different flavours/sizes are distinct results — the user picks.
+ */
+function rankProductHits(products: OffProduct[], query: string): OffProduct[] {
+  const q = normalizeName(query)
+  const qTokens = new Set(q.split(' ').filter(Boolean))
+  const score = (p: OffProduct): number => {
+    const name = normalizeName(productName(p))
+    const nameTokens = new Set(name.split(' ').filter(Boolean))
+    let overlap = 0
+    for (const t of qTokens) if (nameTokens.has(t)) overlap++
+    const brand = normalizeName(p.brands ?? '')
+    const brandWords = new Set(brand.split(' ').filter(Boolean))
+    // Whole-word brand matches only — substring matching ranked a Nesquik
+    // product above genuine Milo variants ("Milo" ⊂ no word but fuzzy).
+    let brandHit = 0
+    for (const t of qTokens) if (t.length > 2 && (brandWords.has(t) || brandWords.has(singularise(t)))) brandHit++
+    const nameWords = new Set(name.split(' ').filter(Boolean))
+    let nameWhole = 0
+    for (const t of qTokens) if (t.length > 2 && (nameWords.has(t) || nameWords.has(singularise(t)))) nameWhole++
+    const malaysia =
+      /my|malaysia|kuala|malaisie|maleisi/i.test(JSON.stringify(p.categories_hierarchy ?? [])) ? 0.3 : 0
+    return (
+      offNutrients(p).declared * 0.5 +
+      nameWhole * 2.5 +
+      overlap * 1 +
+      brandHit * 2 +
+      malaysia +
+      (name.startsWith(q) ? 1 : 0)
+    )
+  }
+  return [...products].sort((a, b) => score(b) - score(a))
+}
+
 async function lookupExactProduct(code:string):Promise<OffProduct|null> {
   // A barcode identifies a specific product, not any product from its brand.
   const variants=[code,...(code.length===12?['0'+code]:code.length===13&&code.startsWith('0')?[code.slice(1)]:[])]
@@ -938,8 +1036,38 @@ Deno.serve(async (req) => {
   if(body.mode==='product-search') {
     const q=String(body.query??'').trim().slice(0,120)
     if(q.length<2)return json({results:[]})
-    try {const products=await offSearch(q); return json({results:products.map(barcodeResult).sort((a,b)=>Number(b.nutrientsDeclared>0)-Number(a.nutrientsDeclared>0))})}
-    catch {return json({error:'Product search unavailable. Try a nutrition label or manual entry.'},502)}
+    // Intelligent retrieval chain:
+    //  1. Search the corrected query.
+    //  2. If nothing usable, try ILMU-generated alternatives (spelling fixes,
+    //     brand aliases, Malay/English variants) — distinct variants stay
+    //     distinct results; the user picks the right one.
+    //  3. Distinguish "no match" from "service unavailable" from "match with
+    //     missing nutrition" instead of one generic error.
+    const { corrected, alternatives } = await productQueryVariants(q)
+    const queries = [corrected, ...alternatives].filter((v, i, a) => v.length > 1 && a.indexOf(v) === i).slice(0, 4)
+    const byCode = new Map<string, OffProduct>()
+    let lastError: string | null = null
+    for (const query of queries) {
+      try {
+        const products = await offSearch(query)
+        for (const p of products) if (p.code && !byCode.has(barcodeKey(p.code))) byCode.set(barcodeKey(p.code), p)
+        // Enough high-quality hits: stop trying further query variants.
+        const usable = [...byCode.values()].filter((p) => offNutrients(p).declared > 0)
+        if (usable.length >= 3) break
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err)
+        console.warn('[PRODUCT-SEARCH]', query, lastError)
+      }
+    }
+    if (byCode.size > 0) {
+      const ranked = rankProductHits([...byCode.values()], q)
+      return json({ results: ranked.map(barcodeResult), queryUsed: corrected, alternatives: alternatives.length })
+    }
+    // No product matched at all — was the service reachable?
+    if (lastError && /throttled|HTTP 5|HTML wall|HTTP 4/.test(lastError)) {
+      return json({ error: 'Product search is temporarily unavailable. Please try again shortly, or scan the printed nutrition label.' }, 502)
+    }
+    return json({ results: [], message: 'No matching products found. Try a different name, or scan the printed nutrition label.' })
   }
   if (body.mode === 'barcode') {
     const code=String(body.barcode??'').trim()
