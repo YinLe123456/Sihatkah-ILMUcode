@@ -255,23 +255,16 @@ export default function LoginPage() {
         </form>
 
         {/* Judge demo access — one click, password stays server-side */}
-        <div className="rounded-2xl border-2 border-dashed border-ocean-300 bg-ocean-50/60 p-4">
-          <p className="text-center text-sm font-bold text-ink">Exploring Sihatkah for the hackathon?</p>
-          <p className="mt-1 text-center text-xs leading-snug text-ink-soft">
-            Open a dedicated demonstration account with five days of fictional
-            sample records (3–7 December) — no sign-up needed.
-          </p>
-          <button
-            type="button"
-            onClick={handleDemoAccess}
-            disabled={demoLoading}
-            className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-ocean-600 bg-white text-sm font-bold text-ocean-600 transition-colors hover:bg-ocean-50 disabled:opacity-50"
-          >
-            <FlaskConical size={18} strokeWidth={2.2} aria-hidden="true" />
-            {demoLoading ? 'Preparing demo account…' : 'Explore Demo Account'}
-          </button>
-          {demoError && <p className="mt-2 text-center text-xs font-bold text-red-600">{demoError}</p>}
-        </div>
+        <button
+          type="button"
+          onClick={handleDemoAccess}
+          disabled={demoLoading}
+          className="flex min-h-11 w-full items-center justify-center gap-2 text-sm font-bold text-ink-soft transition-colors hover:text-ocean-600 disabled:opacity-50"
+        >
+          <FlaskConical size={16} strokeWidth={2.2} aria-hidden="true" />
+          {demoLoading ? 'Preparing demo account…' : 'Explore Demo Account'}
+        </button>
+        {demoError && <p className="text-center text-xs font-bold text-red-600">{demoError}</p>}
 
         <p className="text-center text-base text-ink-soft">
           Don&apos;t have an account?{' '}
