@@ -12,6 +12,10 @@
 --      demo password, run against production:
 --        npx supabase db query --remote=<ref> --yes < seed-demo-account.sql
 --   2. The copy with the real password must never be committed.
+--
+-- NOTE: to change the demo password later without re-running SQL, use
+-- Supabase Dashboard → Authentication → Users → select the user → Reset
+-- password, or an Auth Admin API update.
 
 -- 1. Auth user (idempotent)
 do $$
