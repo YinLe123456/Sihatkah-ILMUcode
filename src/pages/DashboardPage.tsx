@@ -1,6 +1,5 @@
 import {
   Dumbbell,
-  Info,
   Lightbulb,
   Bell,
   BookOpenText,
@@ -22,7 +21,6 @@ import { useNotifications } from '../state/NotificationsContext'
 import { useMedication } from '../state/MedicationContext'
 import { useOnboarding } from '../state/OnboardingContext'
 import { useRecords } from '../state/RecordsContext'
-import { useAuth } from '../state/AuthContext'
 import { useRecording } from '../state/RecordingContext'
 import { useRoutine } from '../state/RoutineContext'
 
@@ -101,7 +99,6 @@ function PillIllustration() {
 }
 
 export default function DashboardPage() {
-  const { user } = useAuth()
   const { profile, targets, targetsLoading } = useOnboarding()
   const { unreadCount } = useNotifications()
   const { todayDoses: medDoses, schedules } = useMedication()
@@ -186,16 +183,6 @@ export default function DashboardPage() {
 
   return (
     <div className="app-shell flex min-h-dvh flex-col">
-      {/* Demonstration-account notice (judge demo dataset) */}
-      {user?.email === 'sihatkah.demo@example.com' && (
-        <div role="note" className="flex items-start gap-2 border-b border-peach-100 bg-peach-50 px-4 py-2.5">
-          <Info size={16} strokeWidth={2.2} className="mt-0.5 shrink-0 text-ocean-600" aria-hidden="true" />
-          <p className="text-xs font-semibold leading-snug text-ink">
-            Demonstration Account — Contains fictional sample health records for
-            application evaluation.
-          </p>
-        </div>
-      )}
       {/* 1. Header */}
       <header className="bg-cream px-6 pb-2" style={{ paddingTop: 'max(env(safe-area-inset-top), 14px)' }}>
         <div className="flex items-center justify-between">
