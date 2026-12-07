@@ -32,3 +32,6 @@ dist-ssr
 .netlify
 __pycache__/
 .pdf-test-out/
+
+.vercel
+.env*
